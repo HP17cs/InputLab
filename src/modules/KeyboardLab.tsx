@@ -21,10 +21,12 @@ import {
   formatKeyCodeLabel,
   type KeyboardSnapshot,
 } from '../engines/keyboardEngine';
+import type { ExportSnapshot } from '../engines/exportTypes';
 import { getEventTimeMs } from '../engines/timerProbe';
 
 export interface KeyboardLabProps {
   resetHandlerRef: MutableRefObject<(() => void) | null>;
+  exportHandlerRef: MutableRefObject<(() => ExportSnapshot) | null>;
   onStatusChange?: (status: { label: string; tone: 'cyan' | 'emerald' | 'amber' }) => void;
 }
 
@@ -200,7 +202,11 @@ const SOCD_PRESETS = [
   { a: 'ArrowLeft', b: 'ArrowRight', label: '← / →' },
 ] as const;
 
-export function KeyboardLab({ resetHandlerRef, onStatusChange }: KeyboardLabProps) {
+export function KeyboardLab({
+  resetHandlerRef,
+  exportHandlerRef,
+  onStatusChange,
+}: KeyboardLabProps) {
   const engineRef = useRef<KeyboardEngine | null>(null);
   if (engineRef.current === null) {
     engineRef.current = new KeyboardEngine();
@@ -254,6 +260,16 @@ export function KeyboardLab({ resetHandlerRef, onStatusChange }: KeyboardLabProp
   }, [handleReset, resetHandlerRef]);
 
   useEffect(() => {
+    const exporter = () => engineRef.current!.getExportSnapshot();
+    exportHandlerRef.current = exporter;
+    return () => {
+      if (exportHandlerRef.current === exporter) {
+        exportHandlerRef.current = null;
+      }
+    };
+  }, [exportHandlerRef]);
+
+  useEffect(() => {
     captureActiveRef.current = captureActive;
     rebindTargetRef.current = rebindTarget;
     if (rebindTarget !== null) {
@@ -278,7 +294,22 @@ export function KeyboardLab({ resetHandlerRef, onStatusChange }: KeyboardLabProp
   useEffect(() => {
     const engine = engineRef.current!;
 
+    const isTypingInFormOrDialog = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return true;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      return (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        Boolean(target?.isContentEditable)
+      );
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
+      // Never capture or block input while typing in Export Modal or form fields
+      if (isTypingInFormOrDialog(e)) return;
+
       // Always allow Alt+R global reset shortcut
       if (e.altKey && e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) {
         return;
@@ -330,6 +361,7 @@ export function KeyboardLab({ resetHandlerRef, onStatusChange }: KeyboardLabProp
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (isTypingInFormOrDialog(e)) return;
       if (!captureActiveRef.current) return;
       if (HIJACK_CODES.has(e.code)) {
         e.preventDefault();

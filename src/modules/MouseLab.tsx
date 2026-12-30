@@ -25,10 +25,12 @@ import {
   MouseEngine,
   type MouseSnapshot,
 } from '../engines/mouseEngine';
+import type { ExportSnapshot } from '../engines/exportTypes';
 import { getEventTimeMs, probeTimerResolution } from '../engines/timerProbe';
 
 export interface MouseLabProps {
   resetHandlerRef: MutableRefObject<(() => void) | null>;
+  exportHandlerRef: MutableRefObject<(() => ExportSnapshot) | null>;
   onStatusChange?: (status: { label: string; tone: 'cyan' | 'emerald' | 'amber' }) => void;
 }
 
@@ -48,7 +50,11 @@ function getVisibleGridlines(scaleMax: number): number[] {
   return REFERENCE_HZ_STEPS.filter((hz) => hz <= scaleMax * 0.98);
 }
 
-export function MouseLab({ resetHandlerRef, onStatusChange }: MouseLabProps) {
+export function MouseLab({
+  resetHandlerRef,
+  exportHandlerRef,
+  onStatusChange,
+}: MouseLabProps) {
   const engineRef = useRef<MouseEngine | null>(null);
   if (engineRef.current === null) {
     engineRef.current = new MouseEngine();
@@ -100,6 +106,16 @@ export function MouseLab({ resetHandlerRef, onStatusChange }: MouseLabProps) {
       }
     };
   }, [handleReset, resetHandlerRef]);
+
+  useEffect(() => {
+    const exporter = () => engineRef.current!.getExportSnapshot(timerProbe.label);
+    exportHandlerRef.current = exporter;
+    return () => {
+      if (exportHandlerRef.current === exporter) {
+        exportHandlerRef.current = null;
+      }
+    };
+  }, [exportHandlerRef, timerProbe.label]);
 
   useEffect(() => {
     lockedRef.current = isPointerLocked;
@@ -201,6 +217,9 @@ export function MouseLab({ resetHandlerRef, onStatusChange }: MouseLabProps) {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) {
+        return;
+      }
+      if (document.querySelector('dialog[open]')) {
         return;
       }
       const target = e.target as HTMLElement | null;

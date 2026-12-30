@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { CanvasChart } from '../components/CanvasChart';
 import { KpiCard } from '../components/KpiCard';
+import type { ExportSnapshot } from '../engines/exportTypes';
 import {
   GamepadEngine,
   PEDAL_CHANNELS,
@@ -37,6 +38,7 @@ import {
 
 export interface GamepadLabProps {
   resetHandlerRef: MutableRefObject<(() => void) | null>;
+  exportHandlerRef: MutableRefObject<(() => ExportSnapshot) | null>;
   onStatusChange?: (status: {
     label: string;
     tone: 'cyan' | 'emerald' | 'amber';
@@ -313,13 +315,18 @@ function drawTriggerTrace(
   ctx.stroke(line);
 }
 
-export function GamepadLab({ resetHandlerRef, onStatusChange }: GamepadLabProps) {
+export function GamepadLab({
+  resetHandlerRef,
+  exportHandlerRef,
+  onStatusChange,
+}: GamepadLabProps) {
   const engineRef = useRef<GamepadEngine | null>(null);
   if (engineRef.current === null) {
     engineRef.current = new GamepadEngine();
   }
   const lastSyncRef = useRef({ time: 0, version: -1 });
   const rawOpenRef = useRef(false);
+  const modeRef = useRef<GamepadLabMode>('controller');
   const showRangeFallbackRef = useRef(
     typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
       ? !CSS.supports('accent-color', 'auto')
@@ -335,6 +342,10 @@ export function GamepadLab({ resetHandlerRef, onStatusChange }: GamepadLabProps)
   useEffect(() => {
     rawOpenRef.current = rawOpen;
   }, [rawOpen]);
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
 
   // Start / stop dedicated rAF gamepad polling loop inside engine
   useEffect(() => {
@@ -367,6 +378,16 @@ export function GamepadLab({ resetHandlerRef, onStatusChange }: GamepadLabProps)
       }
     };
   }, [handleReset, resetHandlerRef]);
+
+  useEffect(() => {
+    const exporter = () => engineRef.current!.getExportSnapshot(modeRef.current);
+    exportHandlerRef.current = exporter;
+    return () => {
+      if (exportHandlerRef.current === exporter) {
+        exportHandlerRef.current = null;
+      }
+    };
+  }, [exportHandlerRef]);
 
   // Update header live status pill based on hardware / simulation state
   useEffect(() => {
@@ -846,7 +867,7 @@ export function GamepadLab({ resetHandlerRef, onStatusChange }: GamepadLabProps)
                 syncSnapshotNow();
               }
             }}
-            className="max-w-[300px] truncate rounded-md border border-[#1E2530] bg-[#090B0E] px-2.5 py-1.5 font-mono text-[11px] text-slate-200 focus:border-cyan-500/60 focus:outline-none"
+            className="max-w-full truncate rounded-md border border-[#1E2530] bg-[#090B0E] px-2.5 py-1.5 font-mono text-[11px] text-slate-200 focus:border-cyan-500/60 focus:outline-none sm:max-w-[380px] lg:max-w-[440px]"
           >
             {snapshot.devices.length === 0 && !isSimulated ? (
               <option value="">No hardware detected</option>

@@ -1,3 +1,8 @@
+import type {
+  GamepadControllerExportSnapshot,
+  GamepadWheelExportSnapshot,
+} from './exportTypes';
+
 export type GamepadLabMode = 'controller' | 'wheel';
 export type SimulationProfile = 'off' | 'gamepad' | 'wheel';
 export type WheelChannel = 'steering' | 'throttle' | 'brake' | 'clutch';
@@ -1136,6 +1141,75 @@ export class GamepadEngine {
       isCalibrating: this.isCalibrating,
       rawButtons: includeRawMatrix ? this.rawButtons.map((b) => ({ ...b })) : [],
       rawAxes: includeRawMatrix ? [...this.rawAxes] : [],
+    };
+  }
+
+  getExportSnapshot(
+    mode: GamepadLabMode,
+  ): GamepadControllerExportSnapshot | GamepadWheelExportSnapshot {
+    const snap = this.getSnapshot(false);
+    const deviceName = snap.activeDevice?.id ?? 'Disconnected Device';
+    const isSimulated = snap.simulationProfile !== 'off';
+    const mapping: 'standard' | 'raw' | 'none' = snap.activeDevice
+      ? snap.activeDevice.mapping
+      : 'none';
+
+    if (mode === 'controller') {
+      return {
+        kind: 'gamepad-controller',
+        capturedAt: new Date().toISOString(),
+        deviceName,
+        isSimulated,
+        mapping,
+        effectiveHz: snap.effectiveHz,
+        leftStick: {
+          avgErrorPct: snap.leftStick.avgCircularityErrorPct,
+          sampledSectors: snap.leftStick.sampledSectors,
+          restOffsetPct: snap.leftStick.restOffsetPct,
+          deadzonePct: snap.leftStick.deadzonePct,
+          sectorMax: Array.from(this.leftStick.sectorMax),
+          sectorSampled: Array.from(this.leftStick.sectorSampled),
+        },
+        rightStick: {
+          avgErrorPct: snap.rightStick.avgCircularityErrorPct,
+          sampledSectors: snap.rightStick.sampledSectors,
+          restOffsetPct: snap.rightStick.restOffsetPct,
+          deadzonePct: snap.rightStick.deadzonePct,
+          sectorMax: Array.from(this.rightStick.sectorMax),
+          sectorSampled: Array.from(this.rightStick.sectorSampled),
+        },
+      };
+    }
+
+    const throttle: number[] = [];
+    const brake: number[] = [];
+    const clutch: number[] = [];
+    const spikes: number[] = [];
+    for (let i = 0; i < this.scopeCount; i++) {
+      const idx = (this.scopeHead - this.scopeCount + i + SCOPE_CAP) % SCOPE_CAP;
+      throttle.push(this.scopeThrottle[idx]);
+      brake.push(this.scopeBrake[idx]);
+      clutch.push(this.scopeClutch[idx]);
+      spikes.push(this.scopeSpikeMask[idx]);
+    }
+
+    return {
+      kind: 'gamepad-wheel',
+      capturedAt: new Date().toISOString(),
+      deviceName,
+      isSimulated,
+      mapping,
+      steeringLockDeg: snap.steeringLockDeg,
+      steeringAngleDeg: snap.steeringAngleDeg,
+      effectiveHz: snap.effectiveHz,
+      signalHealth: snap.signalHealth,
+      peakNoisePct: snap.peakNoisePct,
+      totalSpikes: snap.totalSpikes,
+      brakeSpikes: snap.pedals.brake.spikeCount,
+      scopeThrottle: throttle,
+      scopeBrake: brake,
+      scopeClutch: clutch,
+      scopeSpikeMask: spikes,
     };
   }
 

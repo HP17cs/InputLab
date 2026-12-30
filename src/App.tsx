@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  Camera,
   Gamepad2,
   Keyboard,
   Mouse,
@@ -9,6 +10,8 @@ import {
 import { MouseLab } from './modules/MouseLab';
 import { KeyboardLab } from './modules/KeyboardLab';
 import { GamepadLab } from './modules/GamepadLab';
+import { ExportCardModal } from './components/ExportCardModal';
+import type { ExportSnapshot } from './engines/exportTypes';
 
 type LabTab = 'mouse' | 'keyboard' | 'gamepad';
 
@@ -41,9 +44,18 @@ export default function App() {
     tone: 'cyan',
   });
   const resetHandlerRef = useRef<(() => void) | null>(null);
+  const exportHandlerRef = useRef<(() => ExportSnapshot) | null>(null);
+  const [exportSnapshot, setExportSnapshot] = useState<ExportSnapshot | null>(null);
 
   const handleReset = useCallback(() => {
     resetHandlerRef.current?.();
+  }, []);
+
+  const handleExport = useCallback(() => {
+    const snap = exportHandlerRef.current?.();
+    if (snap) {
+      setExportSnapshot(snap);
+    }
   }, []);
 
   const handleStatusChange = useCallback((next: StatusIndicator) => {
@@ -52,9 +64,10 @@ export default function App() {
     );
   }, []);
 
-  // Global Alt+R reset shortcut
+  // Global Alt+R reset shortcut (disabled while a modal dialog is open)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (e.altKey && e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         resetHandlerRef.current?.();
@@ -80,7 +93,7 @@ export default function App() {
                   Input<span className="text-cyan-400">Lab</span>
                 </span>
                 <span className="hidden rounded border border-[#1E2530] bg-[#11151C] px-1 py-0.5 font-mono text-[9px] text-slate-400 sm:inline">
-                  v0.2
+                  v1.0
                 </span>
               </div>
               <span className="hidden font-mono text-[9px] uppercase tracking-[0.14em] text-slate-500 sm:block">
@@ -143,9 +156,19 @@ export default function App() {
 
             <button
               type="button"
+              onClick={handleExport}
+              title="Export shareable 1200×630 PNG benchmark card"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 focus-visible:outline focus-visible:outline-cyan-400"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Export Card</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleReset}
               title="Reset current lab telemetry (Alt+R)"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#1E2530] bg-[#11151C] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:outline focus-visible:outline-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#1E2530] bg-[#11151C] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:outline focus-visible:outline-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Reset</span>
@@ -167,16 +190,19 @@ export default function App() {
           {activeTab === 'mouse' ? (
             <MouseLab
               resetHandlerRef={resetHandlerRef}
+              exportHandlerRef={exportHandlerRef}
               onStatusChange={handleStatusChange}
             />
           ) : activeTab === 'keyboard' ? (
             <KeyboardLab
               resetHandlerRef={resetHandlerRef}
+              exportHandlerRef={exportHandlerRef}
               onStatusChange={handleStatusChange}
             />
           ) : (
             <GamepadLab
               resetHandlerRef={resetHandlerRef}
+              exportHandlerRef={exportHandlerRef}
               onStatusChange={handleStatusChange}
             />
           )}
@@ -186,12 +212,24 @@ export default function App() {
       {/* Minimal Technical Footer */}
       <footer className="border-t border-[#1E2530]/80 bg-[#090B0E]">
         <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-2 px-4 py-3 font-mono text-[10px] text-slate-500 sm:px-6">
-          <span>InputLab · 100% client-side · Zero backend or telemetry upload</span>
           <span>
-            Timing precision depends on browser API support &amp; OS scheduler resolution
+            InputLab v1.0 • 100% Client-Side — Zero Data Leaves Your Browser • MIT License
           </span>
+          <a
+            href="https://github.com/inputlab/inputlab"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 transition-colors hover:text-cyan-300"
+          >
+            GitHub
+          </a>
         </div>
       </footer>
+
+      <ExportCardModal
+        snapshot={exportSnapshot}
+        onClose={() => setExportSnapshot(null)}
+      />
     </div>
   );
 }

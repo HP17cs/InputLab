@@ -1,3 +1,5 @@
+import type { MouseExportSnapshot } from './exportTypes';
+
 export type CaptureMode = 'raw' | 'coalesced';
 export type MouseButtonId = 0 | 1 | 2 | 3 | 4;
 
@@ -560,6 +562,32 @@ export class MouseEngine {
       totalChatter: this.totalChatter,
       buttonStats,
       clickLog: this.clickLog.map((e) => ({ ...e })),
+    };
+  }
+
+  getExportSnapshot(timerLabel: string): MouseExportSnapshot {
+    const snap = this.getSnapshot(performance.now());
+    const timeline: number[] = [];
+    for (let i = 0; i < this.timelineCount; i++) {
+      const idx = (this.timelineHead - this.timelineCount + i + TIMELINE_CAP) % TIMELINE_CAP;
+      timeline.push(this.timelineHz[idx]);
+    }
+    return {
+      kind: 'mouse',
+      capturedAt: new Date().toISOString(),
+      captureMode: snap.captureMode,
+      timerLabel,
+      peakHz: snap.peakHz,
+      avgHz: snap.avgHz,
+      meanIntervalMs: snap.meanIntervalMs,
+      stdDevMs: snap.stdDevMs,
+      p99IntervalMs: snap.p99IntervalMs,
+      totalChatter: snap.totalChatter,
+      totalClicks: snap.totalClicks,
+      sampleCount: snap.sampleCount,
+      totalPackets: snap.totalPackets,
+      timelineHz: timeline,
+      histogram: this.getHistogram(28),
     };
   }
 

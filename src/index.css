@@ -162,3 +162,9 @@ input[type="range"].telemetry-range {
   content-visibility: auto;
   contain-intrinsic-size: auto none auto 300px;
 }
+
+/* Modal export dialog backdrop */
+dialog.telemetry-dialog::backdrop {
+  background-color: rgba(4, 6, 9, 0.78);
+  backdrop-filter: blur(4px);
+}

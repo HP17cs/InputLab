@@ -1,3 +1,5 @@
+import type { KeyboardExportSnapshot } from './exportTypes';
+
 export interface TapRecord {
   id: number;
   code: string;
@@ -404,6 +406,33 @@ export class KeyboardEngine {
       socdAvgOffsetMs: socd.avgOffsetMs,
       socdCleanRatePct: socd.cleanRatePct,
       socdConsistencyScore: socd.consistencyScore,
+    };
+  }
+
+  getExportSnapshot(): KeyboardExportSnapshot {
+    const snap = this.getSnapshot();
+    return {
+      kind: 'keyboard',
+      capturedAt: new Date().toISOString(),
+      shortestTapMs: snap.shortestTapMs,
+      avgTapMs: snap.avgTapMs,
+      maxNkro: snap.maxNkro,
+      testedCount: snap.testedCount,
+      totalTaps: snap.totalTaps,
+      scanMinDeltaMs: snap.scanEstimate.minDeltaMs,
+      scanEstimatedHz: snap.scanEstimate.estimatedHz,
+      pairALabel: snap.pairALabel,
+      pairBLabel: snap.pairBLabel,
+      socdCleanRatePct: snap.socdCleanRatePct,
+      socdAvgOffsetMs: snap.socdAvgOffsetMs,
+      socdConsistencyScore: snap.socdConsistencyScore,
+      taps: snap.taps.map((t) => ({ label: t.label, durationMs: t.durationMs })),
+      socdTransitions: snap.socdTransitions.map((t) => ({
+        fromLabel: t.fromLabel,
+        toLabel: t.toLabel,
+        deltaMs: t.deltaMs,
+        kind: t.kind,
+      })),
     };
   }
 
