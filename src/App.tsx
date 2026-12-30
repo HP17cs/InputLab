@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Activity,
-  Camera,
-  Gamepad2,
-  Keyboard,
-  Mouse,
-  RotateCcw,
-} from 'lucide-react';
+import { Download, Gamepad2, Keyboard, Mouse, RotateCcw } from 'lucide-react';
 import { MouseLab } from './modules/MouseLab';
 import { KeyboardLab } from './modules/KeyboardLab';
 import { GamepadLab } from './modules/GamepadLab';
@@ -15,33 +8,33 @@ import type { ExportSnapshot } from './engines/exportTypes';
 
 type LabTab = 'mouse' | 'keyboard' | 'gamepad';
 
-interface StatusIndicator {
+export interface StatusIndicator {
   label: string;
-  tone: 'cyan' | 'emerald' | 'amber';
+  tone: 'signal' | 'optimal' | 'warn' | 'muted';
 }
 
 const TABS: readonly {
   id: LabTab;
   label: string;
-  badge?: string;
   icon: typeof Mouse;
 }[] = [
-  { id: 'mouse', label: 'Mouse Lab', icon: Mouse },
-  { id: 'keyboard', label: 'Keyboard Lab', icon: Keyboard },
-  { id: 'gamepad', label: 'Gamepad & Wheel', icon: Gamepad2 },
+  { id: 'mouse', label: 'Mouse', icon: Mouse },
+  { id: 'keyboard', label: 'Keyboard', icon: Keyboard },
+  { id: 'gamepad', label: 'Gamepad & Rig', icon: Gamepad2 },
 ] as const;
 
-const STATUS_DOT_CLASS: Record<StatusIndicator['tone'], string> = {
-  cyan: 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.75)]',
-  emerald: 'bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.75)]',
-  amber: 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.75)]',
+const LED_CLASS: Record<StatusIndicator['tone'], string> = {
+  signal: 'bg-[#FF5500]',
+  optimal: 'bg-[#22C55E]',
+  warn: 'bg-[#EAB308]',
+  muted: 'bg-[#52525B]',
 };
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<LabTab>('mouse');
   const [status, setStatus] = useState<StatusIndicator>({
-    label: 'LIVE TELEMETRY',
-    tone: 'cyan',
+    label: 'READY',
+    tone: 'optimal',
   });
   const resetHandlerRef = useRef<(() => void) | null>(null);
   const exportHandlerRef = useRef<(() => ExportSnapshot) | null>(null);
@@ -78,101 +71,103 @@ export default function App() {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#090B0E] text-slate-100">
-      {/* Top Telemetry Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-[#1E2530] bg-[#090B0E]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Brand */}
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md border border-cyan-500/40 bg-cyan-500/10 text-cyan-300">
-              <Activity className="h-4 w-4" />
-            </div>
-            <div className="leading-none">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-sm font-bold tracking-tight text-white">
-                  Input<span className="text-cyan-400">Lab</span>
-                </span>
-                <span className="hidden rounded border border-[#1E2530] bg-[#11151C] px-1 py-0.5 font-mono text-[9px] text-slate-400 sm:inline">
-                  v1.0
-                </span>
-              </div>
-              <span className="hidden font-mono text-[9px] uppercase tracking-[0.14em] text-slate-500 sm:block">
-                Peripheral Telemetry
+    <div className="flex min-h-screen flex-col bg-[#0A0A0B] text-[#F4F4F5]">
+      {/* 48px Ultra-Clean Top Instrument Bar */}
+      <header className="sticky top-0 z-30 h-12 border-b border-white/[0.08] bg-[#0A0A0B]">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4 px-4">
+          <div className="flex h-full items-center gap-5">
+            {/* Minimal Wordmark */}
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-[1px] bg-[#FF5500]"
+              />
+              <span className="text-xs font-semibold tracking-[0.12em] text-[#F4F4F5]">
+                INPUTLAB
               </span>
             </div>
+
+            <span aria-hidden="true" className="h-4 w-px bg-white/[0.08]" />
+
+            {/* Flat Underline Navigation Tabs */}
+            <nav
+              role="tablist"
+              aria-label="Diagnostic instruments"
+              className="flex h-full items-center gap-1 sm:gap-2"
+            >
+              {TABS.map((tab) => {
+                const Icon = tab.icon;
+                const selected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    role="tab"
+                    type="button"
+                    id={`tab-${tab.id}`}
+                    aria-selected={selected}
+                    aria-controls={`panel-${tab.id}`}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative inline-flex h-full items-center gap-1.5 whitespace-nowrap px-2.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-[#FF5500] sm:px-3 ${
+                      selected
+                        ? 'text-[#F4F4F5]'
+                        : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-3.5 w-3.5 ${
+                        selected ? 'text-[#FF5500]' : 'text-[#52525B]'
+                      }`}
+                    />
+                    <span className="hidden sm:inline">{tab.label}</span>
+                    <span className="sm:hidden">{tab.label.split(' ')[0]}</span>
+                    {selected ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#FF5500]"
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          {/* Primary Module Tabs */}
-          <nav
-            role="tablist"
-            aria-label="Diagnostic labs"
-            className="flex items-center gap-1 rounded-lg border border-[#1E2530] bg-[#11151C] p-1"
-          >
-            {TABS.map((tab) => {
-              const Icon = tab.icon;
-              const selected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  role="tab"
-                  type="button"
-                  id={`tab-${tab.id}`}
-                  aria-selected={selected}
-                  aria-controls={`panel-${tab.id}`}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-cyan-400 sm:px-3 ${
-                    selected
-                      ? 'bg-[#192230] text-white shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]'
-                      : 'text-slate-400 hover:bg-[#161C26] hover:text-slate-200'
-                  }`}
-                >
-                  <Icon
-                    className={`h-3.5 w-3.5 ${
-                      selected ? 'text-cyan-400' : 'text-slate-500'
-                    }`}
-                  />
-                  <span className="hidden sm:inline">{tab.label}</span>
-                  <span className="sm:hidden">{tab.label.split(' ')[0]}</span>
-                  {tab.badge ? (
-                    <span className="rounded bg-amber-500/15 px-1 py-0.2 font-mono text-[9px] font-semibold text-amber-300">
-                      {tab.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Session Status + Reset Shortcut */}
+          {/* Right Status LED + Monochrome Utility Buttons */}
           <div className="flex items-center gap-2.5">
-            <div className="hidden items-center gap-2 whitespace-nowrap rounded-full border border-[#1E2530] bg-[#11151C] px-2.5 py-1 lg:flex">
+            <div className="hidden items-center gap-2 lg:flex">
               <span
-                className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLASS[status.tone]}`}
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${LED_CLASS[status.tone]}`}
               />
-              <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-slate-300">
+              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[#A1A1AA]">
                 {status.label}
               </span>
             </div>
 
+            <span
+              aria-hidden="true"
+              className="hidden h-4 w-px bg-white/[0.08] lg:block"
+            />
+
             <button
               type="button"
               onClick={handleExport}
-              title="Export shareable 1200×630 PNG benchmark card"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-cyan-500/35 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-medium text-cyan-200 transition-colors hover:border-cyan-400/60 hover:bg-cyan-500/20 focus-visible:outline focus-visible:outline-cyan-400"
+              title="Export 1200×630 PNG benchmark card"
+              className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[3px] border border-white/[0.12] bg-[#111113] px-2.5 text-[11px] font-medium text-[#F4F4F5] transition-colors hover:border-white/[0.24] hover:bg-[#18181B] focus-visible:outline focus-visible:outline-[#FF5500]"
             >
-              <Camera className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Export Card</span>
+              <Download className="h-3 w-3 text-[#A1A1AA]" />
+              <span className="hidden sm:inline">Export</span>
             </button>
 
             <button
               type="button"
               onClick={handleReset}
               title="Reset current lab telemetry (Alt+R)"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-[#1E2530] bg-[#11151C] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:outline focus-visible:outline-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[3px] border border-white/[0.12] bg-[#111113] px-2.5 text-[11px] font-medium text-[#F4F4F5] transition-colors hover:border-[#EF4444]/60 hover:text-[#EF4444] focus-visible:outline focus-visible:outline-[#FF5500]"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3 w-3 text-[#A1A1AA]" />
               <span>Reset</span>
-              <kbd className="hidden rounded border border-[#2A3444] bg-[#090B0E] px-1 py-0.5 font-mono text-[9px] text-slate-400 sm:inline">
+              <kbd className="hidden font-mono text-[9px] text-[#52525B] sm:inline">
                 Alt+R
               </kbd>
             </button>
@@ -180,8 +175,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Active Diagnostic Workspace */}
-      <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-4 sm:px-6 sm:py-5">
+      {/* Main Instrument Workspace */}
+      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-3">
         <div
           role="tabpanel"
           id={`panel-${activeTab}`}
@@ -209,20 +204,23 @@ export default function App() {
         </div>
       </main>
 
-      {/* Minimal Technical Footer */}
-      <footer className="border-t border-[#1E2530]/80 bg-[#090B0E]">
-        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-2 px-4 py-3 font-mono text-[10px] text-slate-500 sm:px-6">
-          <span>
-            InputLab v1.0 • 100% Client-Side — Zero Data Leaves Your Browser • MIT License
+      {/* Compact 28px Bottom Telemetry Status Bar */}
+      <footer className="h-7 border-t border-white/[0.08] bg-[#0A0A0B]">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-3 px-4 font-mono text-[10px] text-[#52525B]">
+          <span className="truncate">
+            INPUTLAB 1.0 · CLIENT-SIDE · ZERO TELEMETRY · MIT
           </span>
-          <a
-            href="https://github.com/inputlab/inputlab"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-slate-400 transition-colors hover:text-cyan-300"
-          >
-            GitHub
-          </a>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="hidden sm:inline">ALT+R RESET</span>
+            <a
+              href="https://github.com/inputlab/inputlab"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#A1A1AA] transition-colors hover:text-[#F4F4F5]"
+            >
+              GITHUB
+            </a>
+          </div>
         </div>
       </footer>
 

@@ -143,12 +143,12 @@ export function CanvasChart({
   }, [active]);
 
   return (
-    <div ref={containerRef} className={`relative w-full h-full ${className}`}>
+    <div ref={containerRef} className={`relative w-full h-full min-h-0 min-w-0 overflow-hidden ${className}`}>
       <canvas
         ref={canvasRef}
         role="img"
         aria-label={ariaLabel}
-        className="block w-full h-full"
+        className="absolute inset-0 block w-full h-full"
       />
     </div>
   );

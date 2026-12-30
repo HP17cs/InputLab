@@ -5,17 +5,9 @@ import {
   useState,
   type MutableRefObject,
 } from 'react';
-import {
-  ArrowLeftRight,
-  Gauge,
-  Keyboard,
-  Pause,
-  Play,
-  ShieldCheck,
-  Timer,
-} from 'lucide-react';
+import { Pause, Play } from 'lucide-react';
 import { CanvasChart } from '../components/CanvasChart';
-import { KpiCard } from '../components/KpiCard';
+import { TelemetryStrip, type TelemetryCell } from '../components/KpiCard';
 import {
   KeyboardEngine,
   formatKeyCodeLabel,
@@ -23,11 +15,12 @@ import {
 } from '../engines/keyboardEngine';
 import type { ExportSnapshot } from '../engines/exportTypes';
 import { getEventTimeMs } from '../engines/timerProbe';
+import type { StatusIndicator } from '../App';
 
 export interface KeyboardLabProps {
   resetHandlerRef: MutableRefObject<(() => void) | null>;
   exportHandlerRef: MutableRefObject<(() => ExportSnapshot) | null>;
-  onStatusChange?: (status: { label: string; tone: 'cyan' | 'emerald' | 'amber' }) => void;
+  onStatusChange?: (status: StatusIndicator) => void;
 }
 
 interface KeyDef {
@@ -37,7 +30,6 @@ interface KeyDef {
   spacer?: boolean;
 }
 
-// Compact ANSI TKL 87-key physical layout
 const MAIN_ROWS: readonly (readonly KeyDef[])[] = [
   [
     { code: 'Escape', label: 'ESC', u: 1 },
@@ -197,9 +189,9 @@ const HIJACK_CODES = new Set<string>([
 ]);
 
 const SOCD_PRESETS = [
-  { a: 'KeyA', b: 'KeyD', label: 'A / D' },
-  { a: 'KeyW', b: 'KeyS', label: 'W / S' },
-  { a: 'ArrowLeft', b: 'ArrowRight', label: '← / →' },
+  { a: 'KeyA', b: 'KeyD', label: 'A/D' },
+  { a: 'KeyW', b: 'KeyS', label: 'W/S' },
+  { a: 'ArrowLeft', b: 'ArrowRight', label: '←/→' },
 ] as const;
 
 export function KeyboardLab({
@@ -274,23 +266,21 @@ export function KeyboardLab({
     rebindTargetRef.current = rebindTarget;
     if (rebindTarget !== null) {
       onStatusChange?.({
-        label: `REBIND KEY ${rebindTarget.toUpperCase()}`,
-        tone: 'amber',
+        label: `REBIND ${rebindTarget.toUpperCase()}`,
+        tone: 'warn',
       });
     } else if (captureActive) {
-      onStatusChange?.({ label: 'CAPTURE ACTIVE', tone: 'emerald' });
+      onStatusChange?.({ label: 'CAPTURE ACTIVE', tone: 'optimal' });
     } else {
-      onStatusChange?.({ label: 'CAPTURE PAUSED', tone: 'amber' });
+      onStatusChange?.({ label: 'PAUSED', tone: 'warn' });
     }
   }, [captureActive, rebindTarget, onStatusChange]);
 
-  // Mark default SOCD keys on initial mount
   useEffect(() => {
     const engine = engineRef.current!;
     syncSocdKeycapBadges(engine.pairA, engine.pairB);
   }, [syncSocdKeycapBadges]);
 
-  // Global key capture listener with direct DOM keycap mutations
   useEffect(() => {
     const engine = engineRef.current!;
 
@@ -307,15 +297,9 @@ export function KeyboardLab({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      // Never capture or block input while typing in Export Modal or form fields
       if (isTypingInFormOrDialog(e)) return;
+      if (e.altKey && e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) return;
 
-      // Always allow Alt+R global reset shortcut
-      if (e.altKey && e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) {
-        return;
-      }
-
-      // Handle SOCD rebinding
       const pendingRebind = rebindTargetRef.current;
       if (pendingRebind !== null) {
         e.preventDefault();
@@ -337,22 +321,13 @@ export function KeyboardLab({
       }
 
       if (!captureActiveRef.current) return;
-
-      // Skip modifier hijacks for browser dev shortcuts (Ctrl/Cmd+Shift+I, Ctrl+R, etc.)
-      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyI' || e.code === 'KeyR')) {
-        return;
-      }
-
-      if (HIJACK_CODES.has(e.code)) {
-        e.preventDefault();
-      }
-
+      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyI' || e.code === 'KeyR')) return;
+      if (HIJACK_CODES.has(e.code)) e.preventDefault();
       if (e.repeat) return;
 
       const ts = getEventTimeMs(e);
       engine.handleKeyDown(e.code, formatKeyCodeLabel(e.code), ts);
 
-      // Direct DOM keycap highlight (zero React re-render)
       const el = keycapElsRef.current.get(e.code);
       if (el) {
         el.dataset.held = 'true';
@@ -363,17 +338,13 @@ export function KeyboardLab({
     const onKeyUp = (e: KeyboardEvent) => {
       if (isTypingInFormOrDialog(e)) return;
       if (!captureActiveRef.current) return;
-      if (HIJACK_CODES.has(e.code)) {
-        e.preventDefault();
-      }
+      if (HIJACK_CODES.has(e.code)) e.preventDefault();
 
       const ts = getEventTimeMs(e);
       engine.handleKeyUp(e.code, ts);
 
       const el = keycapElsRef.current.get(e.code);
-      if (el) {
-        delete el.dataset.held;
-      }
+      if (el) delete el.dataset.held;
     };
 
     const onBlur = () => {
@@ -394,7 +365,6 @@ export function KeyboardLab({
     };
   }, [syncSnapshotNow, syncSocdKeycapBadges]);
 
-  // Throttled ~18 Hz React KPI sync loop
   useEffect(() => {
     let rafId: number | null = null;
     const tick = (now: number) => {
@@ -429,28 +399,28 @@ export function KeyboardLab({
     [syncSnapshotNow, syncSocdKeycapBadges],
   );
 
-  // Canvas 1: Last 30 Tap Durations Bar Strip
+  // Canvas 1: Hairline bar chart of last 30 taps
   const drawTapChart = useCallback(
     (ctx: CanvasRenderingContext2D, width: number, height: number) => {
-      const engine = engineRef.current!;
-      const snap = engine.getSnapshot();
+      const snap = engineRef.current!.getSnapshot();
       ctx.clearRect(0, 0, width, height);
 
-      const padTop = 20;
-      const padBottom = 24;
-      const padLeft = 40;
+      const padTop = 18;
+      const padBottom = 22;
+      const padLeft = 38;
       const padRight = 12;
       const plotW = Math.max(10, width - padLeft - padRight);
       const plotH = Math.max(10, height - padTop - padBottom);
+      const bottomY = padTop + plotH;
 
       const taps = snap.taps;
       if (taps.length === 0) {
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = '#52525B';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '500 11px "JetBrains Mono", monospace';
+        ctx.font = '400 11px "JetBrains Mono", monospace';
         ctx.fillText(
-          'Tap any key to measure hold duration & scan quantization',
+          'Tap any key to measure hold duration',
           padLeft + plotW / 2,
           padTop + plotH / 2,
         );
@@ -463,60 +433,62 @@ export function KeyboardLab({
       }
       const scaleMax = Math.min(400, Math.max(60, Math.ceil(maxTap / 20) * 20));
 
-      // Horizontal guide grid
-      ctx.font = '500 9px "JetBrains Mono", monospace';
+      ctx.font = '400 9.5px "JetBrains Mono", monospace';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       for (let g = 0; g <= 3; g++) {
         const val = (scaleMax * g) / 3;
-        const y = padTop + plotH - (val / scaleMax) * plotH;
-        ctx.strokeStyle = g === 0 ? '#1E2530' : 'rgba(30, 37, 48, 0.55)';
+        const y = bottomY - (val / scaleMax) * plotH;
+        ctx.strokeStyle =
+          g === 0 ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.05)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(padLeft, y);
         ctx.lineTo(width - padRight, y);
         ctx.stroke();
 
-        ctx.fillStyle = '#64748b';
+        ctx.fillStyle = '#52525B';
         ctx.fillText(`${Math.round(val)}`, padLeft - 6, y);
       }
 
-      // Draw up to 30 bars right-aligned
       const slots = 30;
       const slotW = plotW / slots;
-      const gap = Math.max(1.5, slotW * 0.22);
-      const barW = Math.max(2, slotW - gap);
+      const barGap = Math.max(1.5, slotW * 0.25);
+      const barW = Math.max(2, slotW - barGap);
       const startOffset = slots - taps.length;
 
       for (let i = 0; i < taps.length; i++) {
         const t = taps[i];
         const clamped = Math.min(scaleMax, t.durationMs);
-        const barH = Math.max(3, (clamped / scaleMax) * plotH);
-        const x = padLeft + (startOffset + i) * slotW + gap / 2;
-        const y = padTop + plotH - barH;
+        const barH = Math.max(2, (clamped / scaleMax) * plotH);
+        const x = padLeft + (startOffset + i) * slotW + barGap / 2;
+        const y = bottomY - barH;
 
-        if (t.durationMs < 35) ctx.fillStyle = '#10B981';
-        else if (t.durationMs <= 90) ctx.fillStyle = '#22D3EE';
-        else ctx.fillStyle = '#F59E0B';
+        ctx.fillStyle =
+          t.durationMs < 35
+            ? '#22C55E'
+            : t.durationMs <= 90
+              ? '#F4F4F5'
+              : '#EAB308';
+        ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.floor(barW)), Math.ceil(barH));
 
-        ctx.fillRect(x, y, barW, barH);
-
-        // Key label along bottom for latest 16 or when wide enough
         if (slotW >= 13 || i % 2 === taps.length % 2) {
-          ctx.fillStyle = '#64748b';
+          ctx.fillStyle = '#52525B';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          ctx.font = '500 8px "JetBrains Mono", monospace';
-          const shortKey = t.label.length > 2 ? t.label.slice(0, 2) : t.label;
-          ctx.fillText(shortKey, x + barW / 2, padTop + plotH + 6);
+          ctx.font = '400 8px "JetBrains Mono", monospace';
+          ctx.fillText(
+            t.label.length > 2 ? t.label.slice(0, 2) : t.label,
+            x + barW / 2,
+            bottomY + 5,
+          );
         }
       }
 
-      // Dashed shortest tap record line
       if (snap.shortestTapMs !== null && snap.shortestTapMs <= scaleMax) {
-        const recY = padTop + plotH - (snap.shortestTapMs / scaleMax) * plotH;
+        const recY = bottomY - (snap.shortestTapMs / scaleMax) * plotH;
         ctx.save();
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.85)';
+        ctx.strokeStyle = '#FF5500';
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
@@ -525,12 +497,12 @@ export function KeyboardLab({
         ctx.stroke();
         ctx.restore();
 
-        ctx.fillStyle = '#10B981';
+        ctx.fillStyle = '#FF5500';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
-        ctx.font = '600 9px "JetBrains Mono", monospace';
+        ctx.font = '500 9px "JetBrains Mono", monospace';
         ctx.fillText(
-          `PB ${snap.shortestTapMs.toFixed(1)} ms`,
+          `PB ${snap.shortestTapMs.toFixed(1)}ms`,
           padLeft + 4,
           Math.max(padTop + 10, recY - 2),
         );
@@ -539,89 +511,87 @@ export function KeyboardLab({
     [],
   );
 
-  // Canvas 2: Last 12 Counter-Strafe / SOCD Transitions Timeline
+  // Canvas 2: Zero-centered Counter-Strafe / SOCD divergence timeline
   const drawSocdChart = useCallback(
     (ctx: CanvasRenderingContext2D, width: number, height: number) => {
-      const engine = engineRef.current!;
-      const snap = engine.getSnapshot();
+      const snap = engineRef.current!.getSnapshot();
       ctx.clearRect(0, 0, width, height);
 
-      const padTop = 20;
-      const padBottom = 26;
-      const padLeft = 18;
-      const padRight = 18;
+      const padTop = 18;
+      const padBottom = 22;
+      const padLeft = 14;
+      const padRight = 14;
       const plotW = Math.max(10, width - padLeft - padRight);
       const plotH = Math.max(10, height - padTop - padBottom);
       const midY = padTop + plotH / 2;
 
-      // Clean ±10 ms zone band
       const maxRangeMs = Math.max(
         60,
         ...snap.socdTransitions.map((t) => Math.min(200, Math.abs(t.deltaMs) * 1.25)),
       );
       const pxPerMs = (plotH / 2 - 12) / maxRangeMs;
 
-      const cleanBandH = Math.max(6, 10 * pxPerMs);
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.08)';
-      ctx.fillRect(padLeft, midY - cleanBandH, plotW, cleanBandH * 2);
+      // Subtle ±10ms clean zone band
+      const bandH = Math.max(5, 10 * pxPerMs);
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.06)';
+      ctx.fillRect(padLeft, midY - bandH, plotW, bandH * 2);
 
-      // Center 0.0 ms axis
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+      // Center 0.0ms axis
+      ctx.strokeStyle = '#22C55E';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padLeft, midY);
       ctx.lineTo(width - padRight, midY);
       ctx.stroke();
 
-      // Zone labels
-      ctx.font = '500 9px "JetBrains Mono", monospace';
+      ctx.font = '400 9px "JetBrains Mono", monospace';
       ctx.textAlign = 'left';
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.7)';
+      ctx.fillStyle = '#EAB308';
       ctx.textBaseline = 'top';
-      ctx.fillText('▲ OVERLAP (+ms)', padLeft + 2, 4);
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.7)';
+      ctx.fillText('OVERLAP +ms', padLeft + 2, 4);
+      ctx.fillStyle = '#38BDF8';
       ctx.textBaseline = 'bottom';
-      ctx.fillText('▼ GAP / DEAD-TIME (−ms)', padLeft + 2, height - 4);
-
+      ctx.fillText('GAP −ms', padLeft + 2, height - 4);
       ctx.textAlign = 'right';
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.85)';
+      ctx.fillStyle = '#22C55E';
       ctx.textBaseline = 'middle';
-      ctx.fillText('0.0 ms', width - padRight - 2, midY - 8);
+      ctx.fillText('0.0ms', width - padRight - 2, midY - 8);
 
       const items = snap.socdTransitions;
       if (items.length === 0) {
-        ctx.fillStyle = '#475569';
+        ctx.fillStyle = '#52525B';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '500 11px "JetBrains Mono", monospace';
+        ctx.font = '400 11px "JetBrains Mono", monospace';
         ctx.fillText(
-          `Alternate ${snap.pairALabel} ↔ ${snap.pairBLabel} to analyze counter-strafe timing`,
+          `Alternate ${snap.pairALabel} ↔ ${snap.pairBLabel} to measure transitions`,
           padLeft + plotW / 2,
-          midY + 26,
+          midY + 24,
         );
         return;
       }
 
       const slots = 12;
       const slotW = plotW / slots;
-      const barW = Math.max(10, Math.min(28, slotW * 0.56));
+      const barW = Math.max(8, Math.min(24, slotW * 0.54));
       const startOffset = slots - items.length;
 
       for (let i = 0; i < items.length; i++) {
         const t = items[i];
         const cx = padLeft + (startOffset + i + 0.5) * slotW;
         const clamped = Math.max(-maxRangeMs, Math.min(maxRangeMs, t.deltaMs));
-        const barH = Math.max(4, Math.abs(clamped) * pxPerMs);
+        const barH = Math.max(3, Math.abs(clamped) * pxPerMs);
         const y = clamped >= 0 ? midY - barH : midY;
 
-        if (t.kind === 'clean') ctx.fillStyle = '#10B981';
-        else if (t.kind === 'overlap') ctx.fillStyle = '#F59E0B';
-        else ctx.fillStyle = '#22D3EE';
+        ctx.fillStyle =
+          t.kind === 'clean'
+            ? '#22C55E'
+            : t.kind === 'overlap'
+              ? '#EAB308'
+              : '#38BDF8';
+        ctx.fillRect(Math.round(cx - barW / 2), Math.round(y), Math.round(barW), Math.max(2, Math.round(barH)));
 
-        ctx.fillRect(cx - barW / 2, y, barW, barH);
-
-        // Signed ms label
-        ctx.font = '600 9px "JetBrains Mono", monospace';
+        ctx.font = '500 9px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         const sign = t.deltaMs > 0 ? '+' : t.deltaMs < 0 ? '−' : '';
         const txt = `${sign}${Math.abs(t.deltaMs).toFixed(0)}`;
@@ -633,14 +603,13 @@ export function KeyboardLab({
           ctx.fillText(txt, cx, Math.min(padTop + plotH - 10, y + barH + 3));
         }
 
-        // Direction micro-label
-        ctx.fillStyle = '#64748b';
-        ctx.font = '500 8px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#52525B';
+        ctx.font = '400 8px "JetBrains Mono", monospace';
         ctx.textBaseline = 'bottom';
         ctx.fillText(
           `${t.fromLabel.slice(0, 1)}→${t.toLabel.slice(0, 1)}`,
           cx,
-          height - 16,
+          height - 4,
         );
       }
     },
@@ -655,23 +624,90 @@ export function KeyboardLab({
     [],
   );
 
+  const stripCells: TelemetryCell[] = [
+    {
+      label: 'Shortest Tap',
+      value: snapshot.shortestTapMs !== null ? snapshot.shortestTapMs.toFixed(1) : '—',
+      unit: snapshot.shortestTapMs !== null ? 'ms' : undefined,
+      subtitle: 'PB',
+      tone: snapshot.shortestTapMs !== null ? 'default' : 'muted',
+      hero: true,
+    },
+    {
+      label: 'Avg Tap',
+      value: snapshot.avgTapMs !== null ? snapshot.avgTapMs.toFixed(1) : '—',
+      unit: snapshot.avgTapMs !== null ? 'ms' : undefined,
+      subtitle: `${snapshot.totalTaps} taps`,
+      tone: snapshot.avgTapMs !== null ? 'default' : 'muted',
+    },
+    {
+      label: 'Max NKRO',
+      value: snapshot.maxNkro.toString(),
+      unit: 'keys',
+      subtitle: `${snapshot.heldCount} held`,
+      tone: snapshot.maxNkro > 0 ? 'default' : 'muted',
+    },
+    {
+      label: 'Tested',
+      value: `${snapshot.testedCount}`,
+      unit: `/${TOTAL_TKL_KEYS}`,
+      tone: snapshot.testedCount > 0 ? 'default' : 'muted',
+    },
+    {
+      label: 'Scan Est.',
+      value:
+        snapshot.scanEstimate.estimatedHz !== null
+          ? `~${snapshot.scanEstimate.estimatedHz}`
+          : '—',
+      unit: snapshot.scanEstimate.estimatedHz !== null ? 'Hz' : undefined,
+      subtitle:
+        snapshot.scanEstimate.minDeltaMs !== null
+          ? `Δ${snapshot.scanEstimate.minDeltaMs.toFixed(2)}ms`
+          : undefined,
+      tone: snapshot.scanEstimate.estimatedHz !== null ? 'warn' : 'muted',
+    },
+    {
+      label: 'SOCD Clean',
+      value:
+        snapshot.socdCleanRatePct !== null
+          ? Math.round(snapshot.socdCleanRatePct).toString()
+          : '—',
+      unit: snapshot.socdCleanRatePct !== null ? '%' : undefined,
+      subtitle: '<10ms',
+      tone:
+        snapshot.socdCleanRatePct === null
+          ? 'muted'
+          : snapshot.socdCleanRatePct >= 75
+            ? 'optimal'
+            : 'warn',
+    },
+  ];
+
   return (
-    <div className="space-y-4">
-      {/* Capture Bar + NKRO Summary */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#1E2530] bg-[#11151C] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium ${
-              captureActive
-                ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                : 'border-amber-500/35 bg-amber-500/10 text-amber-300'
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {captureActive
-              ? 'Shortcut Guard Active (Tab / Space / Alt / F1–F12 captured)'
-              : 'Capture Paused'}
-          </span>
+    <div className="space-y-3">
+      {/* Unified Flush Telemetry Strip */}
+      <TelemetryStrip cells={stripCells} />
+
+      {/* Sculpted ANSI TKL Keyboard Deck */}
+      <section className="overflow-hidden rounded-[6px] border border-white/[0.08] bg-[#111113]">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-2">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[11px] font-medium text-[#F4F4F5]">
+              ANSI 87-Key Matrix
+            </span>
+            <span className="text-[#52525B]">·</span>
+            <span className="font-mono text-[10px] tabular-nums text-[#A1A1AA]">
+              {snapshot.heldCount} held · {snapshot.testedCount}/{TOTAL_TKL_KEYS} tested
+            </span>
+            <span className="hidden text-[#52525B] sm:inline">·</span>
+            <span
+              className={`hidden font-mono text-[10px] sm:inline ${
+                captureActive ? 'text-[#22C55E]' : 'text-[#EAB308]'
+              }`}
+            >
+              {captureActive ? 'SHORTCUT GUARD ON' : 'CAPTURE PAUSED'}
+            </span>
+          </div>
 
           <button
             type="button"
@@ -686,368 +722,233 @@ export function KeyboardLab({
                 syncSnapshotNow();
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#1E2530] bg-[#090B0E] px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:border-cyan-500/40 hover:text-white"
+            className="inline-flex h-6 items-center gap-1.5 rounded-[3px] border border-white/[0.12] bg-[#0D0D0F] px-2 font-mono text-[10px] text-[#A1A1AA] transition-colors hover:border-white/[0.24] hover:text-[#F4F4F5]"
           >
             {captureActive ? (
               <>
-                <Pause className="h-3 w-3" /> Pause
+                <Pause className="h-2.5 w-2.5" />
+                <span>PAUSE</span>
               </>
             ) : (
               <>
-                <Play className="h-3 w-3" /> Resume
+                <Play className="h-2.5 w-2.5" />
+                <span>RESUME</span>
               </>
             )}
           </button>
-        </div>
+        </header>
 
-        <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] tabular-nums">
-          <span className="text-slate-400">
-            Held:{' '}
-            <strong className="text-cyan-300">{snapshot.heldCount}</strong>
-          </span>
-          <span className="text-slate-400">
-            Max NKRO:{' '}
-            <strong className="text-emerald-400">{snapshot.maxNkro}</strong>
-          </span>
-          <span className="text-slate-400">
-            Tested:{' '}
-            <strong className="text-slate-200">
-              {snapshot.testedCount} / {TOTAL_TKL_KEYS}
-            </strong>
-          </span>
-        </div>
-      </div>
-
-      {/* Interactive TKL Visual Keyboard */}
-      <section className="overflow-x-auto rounded-lg border border-[#1E2530] bg-[#11151C] p-3 sm:p-4">
-        <div className="mx-auto flex min-w-[780px] max-w-[1060px] gap-4">
-          {/* 60% Main + Function Block */}
-          <div className="flex flex-1 flex-col gap-1.5">
-            {MAIN_ROWS.map((row, rowIdx) => (
-              <div
-                key={rowIdx}
-                className={`flex gap-1.5 ${rowIdx === 0 ? 'mb-1.5' : ''}`}
-              >
-                {row.map((k) => {
-                  if (k.spacer) {
-                    return (
-                      <div
-                        key={k.code}
-                        style={{ flexGrow: k.u ?? 1, flexBasis: 0 }}
-                        aria-hidden="true"
-                      />
-                    );
-                  }
-                  return (
-                    <div
-                      key={k.code}
-                      ref={registerKeyEl(k.code)}
-                      data-keycap=""
-                      style={{ flexGrow: k.u ?? 1, flexBasis: 0 }}
-                      className="flex h-10 min-w-0 items-center justify-center rounded-[5px] px-1 font-mono text-[10px] font-medium tracking-tight"
-                    >
-                      <span className="truncate">{k.label}</span>
-                    </div>
-                  );
-                })}
+        {/* Recessed Graphite Aluminum Tray */}
+        <div className="overflow-x-auto p-3">
+          <div className="mx-auto min-w-[780px] max-w-[1080px] rounded-[4px] border border-white/[0.06] bg-[#0D0D0F] p-3">
+            <div className="flex gap-4">
+              {/* Main 60% + F-Row */}
+              <div className="flex flex-1 flex-col gap-1.5">
+                {MAIN_ROWS.map((row, rowIdx) => (
+                  <div
+                    key={rowIdx}
+                    className={`flex gap-1.5 ${rowIdx === 0 ? 'mb-1.5' : ''}`}
+                  >
+                    {row.map((k) => {
+                      if (k.spacer) {
+                        return (
+                          <div
+                            key={k.code}
+                            style={{ flexGrow: k.u ?? 1, flexBasis: 0 }}
+                            aria-hidden="true"
+                          />
+                        );
+                      }
+                      return (
+                        <div
+                          key={k.code}
+                          ref={registerKeyEl(k.code)}
+                          data-keycap=""
+                          style={{ flexGrow: k.u ?? 1, flexBasis: 0 }}
+                          className="flex h-10 min-w-0 items-center justify-center px-1 font-mono text-[10px] font-medium tracking-tight"
+                        >
+                          <span className="truncate">{k.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          {/* 3×2 Nav Cluster + Inverted-T Arrows */}
-          <div className="flex w-[144px] shrink-0 flex-col gap-1.5">
-            {NAV_CLUSTER_ROWS.map((row, rowIdx) => (
-              <div
-                key={rowIdx}
-                className={`grid grid-cols-3 gap-1.5 ${rowIdx === 0 ? 'mb-1.5' : ''}`}
-              >
-                {row.map((k) => {
-                  if (k.spacer) {
-                    return <div key={k.code} className="h-10" aria-hidden="true" />;
-                  }
-                  return (
-                    <div
-                      key={k.code}
-                      ref={registerKeyEl(k.code)}
-                      data-keycap=""
-                      className="flex h-10 items-center justify-center rounded-[5px] px-0.5 font-mono text-[9px] font-medium tracking-tight"
-                    >
-                      {k.label}
-                    </div>
-                  );
-                })}
+              {/* 3×2 Nav Cluster + Inverted-T Arrows */}
+              <div className="flex w-[144px] shrink-0 flex-col gap-1.5">
+                {NAV_CLUSTER_ROWS.map((row, rowIdx) => (
+                  <div
+                    key={rowIdx}
+                    className={`grid grid-cols-3 gap-1.5 ${rowIdx === 0 ? 'mb-1.5' : ''}`}
+                  >
+                    {row.map((k) => {
+                      if (k.spacer) {
+                        return <div key={k.code} className="h-10" aria-hidden="true" />;
+                      }
+                      return (
+                        <div
+                          key={k.code}
+                          ref={registerKeyEl(k.code)}
+                          data-keycap=""
+                          className="flex h-10 items-center justify-center px-0.5 font-mono text-[9px] font-medium tracking-tight"
+                        >
+                          {k.label}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#1E2530]/80 pt-2.5 font-mono text-[10px] text-slate-500">
-          <div className="flex items-center gap-4">
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] px-3.5 py-1.5 font-mono text-[9.5px] text-[#52525B]">
+          <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5">
-              <i className="h-2.5 w-2.5 rounded-[2px] border border-cyan-400 bg-cyan-400/30" />
-              Held
+              <i className="h-2 w-2 rounded-[1px] bg-[#FF5500]" /> HELD
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <i className="h-2.5 w-2.5 rounded-[2px] border border-cyan-500/40 bg-cyan-500/10" />
-              Tested
+              <i className="h-2 w-2 rounded-[1px] border border-white/[0.25] bg-[#1C1C20]" />{' '}
+              TESTED
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <i className="h-2.5 w-2.5 rounded-[2px] border border-amber-500/60 bg-[#0e131a]" />
-              SOCD Pair ({snapshot.pairALabel} / {snapshot.pairBLabel})
+              <i className="h-[2px] w-3 bg-[#FF5500]" />
+              <i className="h-[2px] w-3 bg-[#38BDF8]" />
+              SOCD ({snapshot.pairALabel}/{snapshot.pairBLabel})
             </span>
           </div>
-          <span>Alt+R resets tested keys &amp; telemetry</span>
+          <span>TAB · SPACE · ALT · F1–F12 CAPTURED</span>
         </div>
       </section>
 
-      {/* Lower Diagnostic Benches */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {/* Rapid Trigger & Shortest-Tap Bench */}
-        <section className="overflow-hidden rounded-lg border border-[#1E2530] bg-[#11151C]">
-          <header className="flex items-center justify-between border-b border-[#1E2530] px-4 py-2.5">
-            <div className="flex items-center gap-2">
-              <Timer className="h-3.5 w-3.5 text-cyan-400" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                Rapid Trigger &amp; Shortest-Tap Bench
-              </h2>
-            </div>
-            <span className="font-mono text-[10px] text-slate-500">
-              Last 30 taps · keydown→keyup
+      {/* Bottom Flush Split Diagnostic Row */}
+      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-[6px] border border-white/[0.08] bg-white/[0.08] xl:grid-cols-2">
+        {/* Left: Rapid Trigger & Tap Bench */}
+        <section className="flex flex-col bg-[#111113]">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-2">
+            <span className="text-[11px] font-medium text-[#F4F4F5]">
+              Rapid Trigger &amp; Tap Bench
             </span>
+            <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums text-[#52525B]">
+              <span>
+                last{' '}
+                <strong className="font-medium text-[#F4F4F5]">
+                  {snapshot.lastTapMs !== null ? `${snapshot.lastTapMs.toFixed(1)}ms` : '—'}
+                </strong>
+              </span>
+              <span>·</span>
+              <span>{snapshot.totalTaps} taps</span>
+              <span>·</span>
+              <span className="text-[#22C55E]">&lt;35</span>
+              <span className="text-[#F4F4F5]">35–90</span>
+              <span className="text-[#EAB308]">&gt;90</span>
+            </div>
           </header>
 
-          <div className="space-y-3 p-4">
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <KpiCard
-                compact
-                label="Last Tap"
-                value={snapshot.lastTapMs !== null ? snapshot.lastTapMs.toFixed(1) : '—'}
-                unit={snapshot.lastTapMs !== null ? 'ms' : undefined}
-                accent="cyan"
-              />
-              <KpiCard
-                compact
-                label="Shortest PB"
-                value={
-                  snapshot.shortestTapMs !== null
-                    ? snapshot.shortestTapMs.toFixed(1)
-                    : '—'
-                }
-                unit={snapshot.shortestTapMs !== null ? 'ms' : undefined}
-                accent="emerald"
-              />
-              <KpiCard
-                compact
-                label="Avg Tap"
-                value={snapshot.avgTapMs !== null ? snapshot.avgTapMs.toFixed(1) : '—'}
-                unit={snapshot.avgTapMs !== null ? 'ms' : undefined}
-                accent="neutral"
-                subtitle={`${snapshot.totalTaps} taps`}
-              />
-              <KpiCard
-                compact
-                label="Scan Est."
-                value={
-                  snapshot.scanEstimate.estimatedHz !== null
-                    ? `~${snapshot.scanEstimate.estimatedHz}`
-                    : '—'
-                }
-                unit={snapshot.scanEstimate.estimatedHz !== null ? 'Hz' : undefined}
-                accent={
-                  snapshot.scanEstimate.minDeltaMs !== null ? 'amber' : 'neutral'
-                }
-                subtitle={
-                  snapshot.scanEstimate.minDeltaMs !== null
-                    ? `min Δ ${snapshot.scanEstimate.minDeltaMs.toFixed(2)}ms`
-                    : 'Need ≥4 deltas'
-                }
-              />
-            </div>
-
-            <div className="h-44 overflow-hidden rounded-md border border-[#1E2530] bg-[#0C1016]">
-              <CanvasChart
-                ariaLabel="Scrolling bar strip of the last 30 key tap durations"
-                onDraw={drawTapChart}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-500">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1">
-                  <i className="h-2 w-2 rounded-xs bg-emerald-500" /> &lt;35ms
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <i className="h-2 w-2 rounded-xs bg-cyan-400" /> 35–90ms
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <i className="h-2 w-2 rounded-xs bg-amber-500" /> &gt;90ms
-                </span>
-              </div>
-              <span className="inline-flex items-center gap-1">
-                <Gauge className="h-3 w-3" />
-                OS/browser loop limits sub-ms scan estimates
-              </span>
-            </div>
+          <div className="h-[190px] flex-1 bg-[#0D0D0F]">
+            <CanvasChart
+              ariaLabel="Scrolling bar strip of the last 30 key tap durations"
+              onDraw={drawTapChart}
+            />
           </div>
         </section>
 
-        {/* Counter-Strafe / SOCD Overlap Analyzer */}
-        <section className="overflow-hidden rounded-lg border border-[#1E2530] bg-[#11151C]">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1E2530] px-4 py-2.5">
-            <div className="flex items-center gap-2">
-              <ArrowLeftRight className="h-3.5 w-3.5 text-amber-400" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                Counter-Strafe / SOCD Analyzer
-              </h2>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {SOCD_PRESETS.map((p) => {
-                const active = snapshot.pairA === p.a && snapshot.pairB === p.b;
-                return (
-                  <button
-                    key={p.label}
-                    type="button"
-                    onClick={() => applySocdPreset(p.a, p.b)}
-                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
-                      active
-                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
-                        : 'border-[#1E2530] bg-[#090B0E] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-          </header>
-
-          <div className="space-y-3 p-4">
-            {/* Configurable Pair Controls + Live State */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#1E2530] bg-[#0C1016] px-3 py-2">
-              <div className="flex items-center gap-2">
+        {/* Right: Counter-Strafe / SOCD Analyzer */}
+        <section className="flex flex-col bg-[#111113]">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-2">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] font-medium text-[#F4F4F5]">
+                SOCD / Counter-Strafe
+              </span>
+              <div className="flex items-center gap-1 font-mono text-[10px]">
                 <button
                   type="button"
                   onClick={() =>
                     setRebindTarget((prev) => (prev === 'a' ? null : 'a'))
                   }
-                  className={`min-w-[54px] rounded border px-2.5 py-1 font-mono text-xs font-semibold transition-colors ${
+                  className={`min-w-[34px] rounded-[3px] border px-1.5 py-0.5 font-medium transition-colors ${
                     rebindTarget === 'a'
-                      ? 'animate-pulse border-amber-400 bg-amber-500/20 text-amber-200'
+                      ? 'border-[#EAB308] bg-[#EAB308]/15 text-[#EAB308]'
                       : snapshot.pairAHeld
-                        ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100'
-                        : 'border-[#2A3444] bg-[#11151C] text-slate-200 hover:border-amber-500/50'
+                        ? 'border-[#FF5500] bg-[#FF5500] text-[#0A0A0B]'
+                        : 'border-white/[0.12] bg-[#0D0D0F] text-[#F4F4F5] hover:border-white/[0.24]'
                   }`}
                 >
-                  {rebindTarget === 'a' ? 'PRESS...' : snapshot.pairALabel}
+                  {rebindTarget === 'a' ? '…' : snapshot.pairALabel}
                 </button>
-                <span className="font-mono text-xs text-slate-500">↔</span>
+                <span className="text-[#52525B]">↔</span>
                 <button
                   type="button"
                   onClick={() =>
                     setRebindTarget((prev) => (prev === 'b' ? null : 'b'))
                   }
-                  className={`min-w-[54px] rounded border px-2.5 py-1 font-mono text-xs font-semibold transition-colors ${
+                  className={`min-w-[34px] rounded-[3px] border px-1.5 py-0.5 font-medium transition-colors ${
                     rebindTarget === 'b'
-                      ? 'animate-pulse border-amber-400 bg-amber-500/20 text-amber-200'
+                      ? 'border-[#EAB308] bg-[#EAB308]/15 text-[#EAB308]'
                       : snapshot.pairBHeld
-                        ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100'
-                        : 'border-[#2A3444] bg-[#11151C] text-slate-200 hover:border-amber-500/50'
+                        ? 'border-[#38BDF8] bg-[#38BDF8] text-[#0A0A0B]'
+                        : 'border-white/[0.12] bg-[#0D0D0F] text-[#F4F4F5] hover:border-white/[0.24]'
                   }`}
                 >
-                  {rebindTarget === 'b' ? 'PRESS...' : snapshot.pairBLabel}
+                  {rebindTarget === 'b' ? '…' : snapshot.pairBLabel}
                 </button>
               </div>
-
-              <div className="flex items-center gap-2 font-mono text-[10px]">
-                {snapshot.pairAHeld && snapshot.pairBHeld ? (
-                  <span className="rounded border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-300">
-                    BOTH HELD (OVERLAP)
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-slate-500">
-                    <Keyboard className="h-3 w-3" />
-                    Click key badge to rebind
-                  </span>
-                )}
-              </div>
+              {snapshot.pairAHeld && snapshot.pairBHeld ? (
+                <span className="font-mono text-[9.5px] font-medium text-[#EAB308]">
+                  OVERLAP
+                </span>
+              ) : null}
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              <KpiCard
-                compact
-                label="Consistency"
-                value={
-                  snapshot.socdConsistencyScore !== null
-                    ? snapshot.socdConsistencyScore.toString()
-                    : '—'
-                }
-                unit={snapshot.socdConsistencyScore !== null ? '%' : undefined}
-                accent={
-                  snapshot.socdConsistencyScore === null
-                    ? 'neutral'
-                    : snapshot.socdConsistencyScore >= 80
-                      ? 'emerald'
-                      : snapshot.socdConsistencyScore >= 55
-                        ? 'amber'
-                        : 'rose'
-                }
-              />
-              <KpiCard
-                compact
-                label="Avg Offset"
-                value={
-                  snapshot.socdAvgOffsetMs !== null
+            <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums">
+              <span className="text-[#52525B]">
+                score{' '}
+                <strong className="font-medium text-[#F4F4F5]">
+                  {snapshot.socdConsistencyScore !== null
+                    ? `${snapshot.socdConsistencyScore}%`
+                    : '—'}
+                </strong>
+              </span>
+              <span className="text-[#52525B]">·</span>
+              <span className="text-[#52525B]">
+                avg{' '}
+                <strong className="font-medium text-[#F4F4F5]">
+                  {snapshot.socdAvgOffsetMs !== null
                     ? `${snapshot.socdAvgOffsetMs > 0 ? '+' : snapshot.socdAvgOffsetMs < 0 ? '−' : ''}${Math.abs(
                         snapshot.socdAvgOffsetMs,
-                      ).toFixed(1)}`
-                    : '—'
-                }
-                unit={snapshot.socdAvgOffsetMs !== null ? 'ms' : undefined}
-                accent={
-                  snapshot.socdAvgOffsetMs === null
-                    ? 'neutral'
-                    : Math.abs(snapshot.socdAvgOffsetMs) < 10
-                      ? 'emerald'
-                      : snapshot.socdAvgOffsetMs > 0
-                        ? 'amber'
-                        : 'cyan'
-                }
-              />
-              <KpiCard
-                compact
-                label="Clean (<10ms)"
-                value={
-                  snapshot.socdCleanRatePct !== null
-                    ? Math.round(snapshot.socdCleanRatePct).toString()
-                    : '—'
-                }
-                unit={snapshot.socdCleanRatePct !== null ? '%' : undefined}
-                accent="emerald"
-                subtitle={`${snapshot.socdTransitions.length}/12 transitions`}
-              />
-            </div>
-
-            <div className="h-44 overflow-hidden rounded-md border border-[#1E2530] bg-[#0C1016]">
-              <CanvasChart
-                ariaLabel="Visual timeline of the last 12 counter-strafe SOCD key transitions"
-                onDraw={drawSocdChart}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-slate-500">
-              <div className="flex items-center gap-3">
-                <span className="inline-flex items-center gap-1">
-                  <i className="h-2 w-2 rounded-xs bg-emerald-500" /> Clean (&lt;10ms)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <i className="h-2 w-2 rounded-xs bg-amber-500" /> Overlap (+ms)
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <i className="h-2 w-2 rounded-xs bg-cyan-400" /> Gap (−ms)
-                </span>
+                      ).toFixed(1)}ms`
+                    : '—'}
+                </strong>
+              </span>
+              <div className="flex items-center gap-px overflow-hidden rounded-[3px] border border-white/[0.08] bg-white/[0.08]">
+                {SOCD_PRESETS.map((p) => {
+                  const active = snapshot.pairA === p.a && snapshot.pairB === p.b;
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => applySocdPreset(p.a, p.b)}
+                      className={`px-1.5 py-0.5 text-[9.5px] transition-colors ${
+                        active
+                          ? 'bg-[#18181B] text-[#FF5500]'
+                          : 'bg-[#0D0D0F] text-[#52525B] hover:text-[#A1A1AA]'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
               </div>
-              <span>Last 12 alternations</span>
             </div>
+          </header>
+
+          <div className="h-[190px] flex-1 bg-[#0D0D0F]">
+            <CanvasChart
+              ariaLabel="Zero-centered counter-strafe SOCD divergence timeline"
+              onDraw={drawSocdChart}
+            />
           </div>
         </section>
       </div>

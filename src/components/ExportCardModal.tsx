@@ -48,7 +48,6 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
   const [copyMessage, setCopyMessage] = useState('');
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // Sync dialog open/close and seed label when a new snapshot arrives
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -57,15 +56,12 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
       setDeviceLabel(getInitialLabel(snapshot));
       setCopyState('idle');
       setCopyMessage('');
-      if (!dialog.open) {
-        dialog.showModal();
-      }
+      if (!dialog.open) dialog.showModal();
     } else if (dialog.open) {
       dialog.close();
     }
   }, [snapshot]);
 
-  // Fallback light-dismiss for browsers without native `closedby="any"` support (e.g., Safari)
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -79,16 +75,13 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
         event.clientY <= rect.top + rect.height &&
         rect.left <= event.clientX &&
         event.clientX <= rect.left + rect.width;
-      if (!inside) {
-        dialog.close();
-      }
+      if (!inside) dialog.close();
     };
 
     dialog.addEventListener('click', handleBackdropClick);
     return () => dialog.removeEventListener('click', handleBackdropClick);
   }, []);
 
-  // Re-render live 1200×630 (2x HiDPI) preview whenever snapshot or device label changes
   useEffect(() => {
     if (!snapshot || !canvasRef.current) return;
     renderBenchmarkCard(canvasRef.current, snapshot, deviceLabel);
@@ -141,7 +134,7 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
       typeof ClipboardItem === 'undefined'
     ) {
       setCopyState('error');
-      setCopyMessage('Clipboard image copy is unsupported here — use Download PNG.');
+      setCopyMessage('Clipboard image copy unsupported — use Download PNG.');
       return;
     }
 
@@ -151,12 +144,10 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
         new ClipboardItem({ 'image/png': blob }),
       ]);
       setCopyState('copied');
-      window.setTimeout(() => {
-        setCopyState('idle');
-      }, 2000);
+      window.setTimeout(() => setCopyState('idle'), 2000);
     } catch {
       setCopyState('error');
-      setCopyMessage('Clipboard permission blocked — use Download PNG instead.');
+      setCopyMessage('Clipboard permission blocked — use Download PNG.');
     }
   }, [snapshot, deviceLabel]);
 
@@ -166,36 +157,37 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="telemetry-dialog m-auto w-[min(96vw,1000px)] overflow-hidden rounded-xl border border-[#1E2530] bg-[#11151C] p-0 text-slate-100 shadow-2xl"
+      className="telemetry-dialog m-auto w-[min(96vw,1000px)] overflow-hidden rounded-[6px] border border-white/[0.14] bg-[#111113] p-0 text-[#F4F4F5]"
     >
-      <div className="flex items-center justify-between border-b border-[#1E2530] px-5 py-3.5">
-        <div>
-          <h2 id={titleId} className="text-sm font-semibold text-white">
+      <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="h-2 w-2 rounded-[1px] bg-[#FF5500]" />
+          <h2 id={titleId} className="text-xs font-semibold tracking-[0.06em] uppercase text-[#F4F4F5]">
             Export Benchmark Card
           </h2>
-          <p className="font-mono text-[10px] text-slate-400">
-            Pure-Canvas PNG • 1200×630 logical (2400×1260 HiDPI)
-          </p>
+          <span className="text-[#52525B]">·</span>
+          <span className="font-mono text-[10px] text-[#52525B]">
+            1200×630 PNG (2× HiDPI)
+          </span>
         </div>
 
         <button
           type="button"
           onClick={() => dialogRef.current?.close()}
           aria-label="Close export modal"
-          className="rounded-md border border-[#1E2530] bg-[#090B0E] p-1.5 text-slate-400 transition-colors hover:border-slate-500 hover:text-white focus-visible:outline focus-visible:outline-cyan-400"
+          className="rounded-[3px] border border-white/[0.12] bg-[#0D0D0F] p-1 text-[#A1A1AA] transition-colors hover:border-white/[0.24] hover:text-[#F4F4F5] focus-visible:outline focus-visible:outline-[#FF5500]"
         >
-          <X className="h-4 w-4" />
+          <X className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      <div className="space-y-4 p-5">
-        {/* Editable Device Label */}
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="space-y-3.5 p-4">
+        <div className="flex flex-wrap items-center gap-2.5">
           <label
             htmlFor={inputId}
-            className="font-mono text-[11px] font-medium uppercase tracking-wider text-slate-400"
+            className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#A1A1AA]"
           >
-            Hardware / Device Label
+            Device Label
           </label>
           <input
             id={inputId}
@@ -204,12 +196,11 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
             value={deviceLabel}
             onChange={(e) => handleLabelChange(e.target.value)}
             placeholder="e.g., Custom 8K Mouse or Logitech G29"
-            className="min-w-[240px] flex-1 rounded-md border border-[#2A3444] bg-[#090B0E] px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-500/70 focus:outline-none"
+            className="h-8 min-w-[240px] flex-1 rounded-[3px] border border-white/[0.12] bg-[#0D0D0F] px-2.5 font-mono text-xs text-[#F4F4F5] placeholder:text-[#52525B] focus:border-[#FF5500] focus:outline-none"
           />
         </div>
 
-        {/* Live 1200×630 Card Preview */}
-        <div className="overflow-hidden rounded-lg border border-[#1E2530] bg-[#090B0E]">
+        <div className="overflow-hidden rounded-[4px] border border-white/[0.08] bg-[#0A0A0B]">
           <canvas
             ref={canvasRef}
             role="img"
@@ -218,30 +209,29 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
           />
         </div>
 
-        {/* Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-h-[18px] font-mono text-[11px] text-amber-300">
+          <span className="min-h-[16px] font-mono text-[10.5px] text-[#EAB308]">
             {copyState === 'error' ? copyMessage : null}
-          </div>
+          </span>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleCopyImage}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-3.5 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-cyan-400 ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-[3px] border px-3 text-[11px] font-medium transition-colors focus-visible:outline focus-visible:outline-[#FF5500] ${
                 copyState === 'copied'
-                  ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                  : 'border-[#2A3444] bg-[#090B0E] text-slate-200 hover:border-cyan-500/50 hover:text-cyan-100'
+                  ? 'border-[#22C55E] bg-[#22C55E]/10 text-[#22C55E]'
+                  : 'border-white/[0.14] bg-[#0D0D0F] text-[#F4F4F5] hover:border-white/[0.28] hover:bg-[#18181B]'
               }`}
             >
               {copyState === 'copied' ? (
                 <>
                   <Check className="h-3.5 w-3.5" />
-                  <span>Copied!</span>
+                  <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy className="h-3.5 w-3.5 text-[#A1A1AA]" />
                   <span>Copy Image</span>
                 </>
               )}
@@ -251,7 +241,7 @@ export function ExportCardModal({ snapshot, onClose }: ExportCardModalProps) {
               type="button"
               onClick={handleDownload}
               disabled={isDownloading}
-              className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/50 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/25 focus-visible:outline focus-visible:outline-cyan-400 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[3px] border border-[#FF5500] bg-[#FF5500] px-3 text-[11px] font-semibold text-[#0A0A0B] transition-colors hover:bg-[#FF6A1A] focus-visible:outline focus-visible:outline-[#F4F4F5] disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
               <span>{isDownloading ? 'Encoding…' : 'Download PNG'}</span>

@@ -9,19 +9,23 @@ import type {
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
-const CARD_SCALE = 2; // 2400×1260 backing store for crisp HiDPI exports
+const CARD_SCALE = 2; // 2400×1260 backing store
 
-const BG_OBSIDIAN = '#090B0E';
-const SURFACE = '#11151C';
-const SURFACE_PLOT = '#0B0E14';
-const BORDER = '#1E2530';
-const CYAN = '#22D3EE';
-const EMERALD = '#10B981';
-const AMBER = '#F59E0B';
-const ROSE = '#F43F5E';
-const TEXT_PRIMARY = '#F1F5F9';
-const TEXT_MUTED = '#94A3B8';
-const TEXT_DIM = '#64748B';
+// Industrial matte carbon palette
+const BG_CANVAS = '#0A0A0B';
+const BG_SURFACE = '#111113';
+const BG_RECESSED = '#0D0D0F';
+const BORDER_HAIRLINE = 'rgba(255, 255, 255, 0.08)';
+const BORDER_STRONG = 'rgba(255, 255, 255, 0.16)';
+const TEXT_PRIMARY = '#F4F4F5';
+const TEXT_SECONDARY = '#A1A1AA';
+const TEXT_MUTED = '#52525B';
+
+const SIGNAL_ORANGE = '#FF5500';
+const OPTIMAL = '#22C55E';
+const WARN = '#EAB308';
+const FAULT = '#EF4444';
+const SECONDARY = '#38BDF8';
 
 const FONT_MONO = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 const FONT_SANS = '"Inter", system-ui, -apple-system, sans-serif';
@@ -30,8 +34,9 @@ interface CardKpi {
   label: string;
   value: string;
   unit?: string;
-  accent: string;
+  color: string;
   sub?: string;
+  hero?: boolean;
 }
 
 function truncateText(
@@ -56,108 +61,7 @@ function formatDateStamp(iso: string): string {
   )}:${pad(d.getUTCMinutes())} UTC`;
 }
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-): void {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-}
-
-function drawPill(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  height: number,
-  fg: string,
-  bg: string,
-  stroke: string,
-  font = `600 11px ${FONT_MONO}`,
-): number {
-  ctx.save();
-  ctx.font = font;
-  const tw = ctx.measureText(text).width;
-  const pw = tw + 20;
-  drawRoundedRect(ctx, x, y, pw, height, 6);
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  ctx.fillStyle = fg;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, x + 10, y + height / 2 + 0.5);
-  ctx.restore();
-  return pw;
-}
-
-function drawPanel(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  title: string,
-  rightCaption?: string,
-  titleAccent = CYAN,
-): { px: number; py: number; pw: number; ph: number } {
-  drawRoundedRect(ctx, x, y, w, h, 10);
-  ctx.fillStyle = SURFACE;
-  ctx.fill();
-  ctx.strokeStyle = BORDER;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  // Header divider
-  ctx.strokeStyle = BORDER;
-  ctx.beginPath();
-  ctx.moveTo(x, y + 36);
-  ctx.lineTo(x + w, y + 36);
-  ctx.stroke();
-
-  // Dot + Title
-  ctx.fillStyle = titleAccent;
-  ctx.beginPath();
-  ctx.arc(x + 16, y + 18, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#E2E8F0';
-  ctx.font = `600 11px ${FONT_SANS}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(title.toUpperCase(), x + 28, y + 18.5);
-
-  if (rightCaption) {
-    ctx.fillStyle = TEXT_DIM;
-    ctx.font = `500 10px ${FONT_MONO}`;
-    ctx.textAlign = 'right';
-    ctx.fillText(rightCaption, x + w - 16, y + 18.5);
-  }
-
-  // Plot region
-  const pad = 12;
-  const px = x + pad;
-  const py = y + 36 + pad;
-  const pw = w - pad * 2;
-  const ph = h - 36 - pad * 2;
-  drawRoundedRect(ctx, px, py, pw, ph, 6);
-  ctx.fillStyle = SURFACE_PLOT;
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(30, 37, 48, 0.75)';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  return { px, py, pw, ph };
-}
-
-function drawKpiRow(
+function drawKpiStrip(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -165,104 +69,133 @@ function drawKpiRow(
   h: number,
   kpis: CardKpi[],
 ): void {
-  const gap = 14;
-  const cardW = (w - gap * (kpis.length - 1)) / kpis.length;
-  for (let i = 0; i < kpis.length; i++) {
-    const k = kpis[i];
-    const cx = x + i * (cardW + gap);
+  ctx.fillStyle = BG_SURFACE;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = BORDER_HAIRLINE;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 
-    drawRoundedRect(ctx, cx, y, cardW, h, 8);
-    ctx.fillStyle = SURFACE;
-    ctx.fill();
-    ctx.strokeStyle = BORDER;
-    ctx.lineWidth = 1;
-    ctx.stroke();
+  const weights = kpis.map((k) => (k.hero ? 1.4 : 1));
+  const totalW = weights.reduce((a, b) => a + b, 0);
+  let cursorX = x;
 
-    // Left accent bar
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(cx, y, 3, h, [8, 0, 0, 8]);
-    ctx.fillStyle = k.accent;
-    ctx.fill();
-    ctx.restore();
+  kpis.forEach((k, i) => {
+    const cw = (w * weights[i]) / totalW;
 
-    ctx.fillStyle = TEXT_MUTED;
-    ctx.font = `600 10px ${FONT_SANS}`;
+    if (i > 0) {
+      ctx.strokeStyle = BORDER_HAIRLINE;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cursorX) + 0.5, y);
+      ctx.lineTo(Math.round(cursorX) + 0.5, y + h);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = TEXT_SECONDARY;
+    ctx.font = `500 11px ${FONT_SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(k.label.toUpperCase(), cx + 15, y + 15);
-
-    ctx.fillStyle = k.accent === TEXT_MUTED ? TEXT_PRIMARY : k.accent;
-    ctx.font = `700 28px ${FONT_MONO}`;
-    ctx.textBaseline = 'alphabetic';
-    const valStr = k.value;
-    ctx.fillText(valStr, cx + 15, y + 66);
-
-    if (k.unit) {
-      const vw = ctx.measureText(valStr).width;
-      ctx.fillStyle = TEXT_DIM;
-      ctx.font = `500 12px ${FONT_MONO}`;
-      ctx.fillText(k.unit, cx + 15 + vw + 5, y + 65);
-    }
+    ctx.fillText(k.label, cursorX + 16, y + 16);
 
     if (k.sub) {
-      ctx.fillStyle = TEXT_DIM;
-      ctx.font = `500 10px ${FONT_MONO}`;
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(truncateText(ctx, k.sub, cardW - 26), cx + 15, y + h - 12);
+      ctx.fillStyle = TEXT_MUTED;
+      ctx.font = `400 10px ${FONT_MONO}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(truncateText(ctx, k.sub, cw * 0.55), cursorX + cw - 14, y + 17);
     }
+
+    ctx.fillStyle = k.color;
+    ctx.font = `500 ${k.hero ? 36 : 26}px ${FONT_MONO}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(k.value, cursorX + 16, y + h - 22);
+
+    if (k.unit) {
+      const vw = ctx.measureText(k.value).width;
+      ctx.fillStyle = TEXT_MUTED;
+      ctx.font = `400 12px ${FONT_MONO}`;
+      ctx.fillText(k.unit, cursorX + 16 + vw + 5, y + h - 23);
+    }
+
+    cursorX += cw;
+  });
+}
+
+function drawPanelFrame(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  title: string,
+  meta?: string,
+): { px: number; py: number; pw: number; ph: number } {
+  ctx.fillStyle = BG_SURFACE;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = BORDER_HAIRLINE;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+
+  ctx.beginPath();
+  ctx.moveTo(x, y + 34.5);
+  ctx.lineTo(x + w, y + 34.5);
+  ctx.stroke();
+
+  ctx.fillStyle = TEXT_PRIMARY;
+  ctx.font = `500 11px ${FONT_SANS}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, x + 14, y + 17);
+
+  if (meta) {
+    ctx.fillStyle = TEXT_MUTED;
+    ctx.font = `400 10px ${FONT_MONO}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(meta, x + w - 14, y + 17);
   }
+
+  const px = x;
+  const py = y + 35;
+  const pw = w;
+  const ph = h - 35;
+  ctx.fillStyle = BG_RECESSED;
+  ctx.fillRect(px + 1, py, pw - 2, ph - 1);
+  return { px, py, pw, ph };
 }
 
 function getModuleMeta(snapshot: ExportSnapshot): {
-  pill: string;
-  pillFg: string;
-  pillBg: string;
-  pillStroke: string;
+  tag: string;
   envNote: string;
   isSimulated: boolean;
 } {
   switch (snapshot.kind) {
     case 'mouse':
       return {
-        pill: 'MOUSE TELEMETRY',
-        pillFg: CYAN,
-        pillBg: 'rgba(34, 211, 238, 0.12)',
-        pillStroke: 'rgba(34, 211, 238, 0.4)',
+        tag: 'MOUSE TELEMETRY',
         envNote: `${
           snapshot.captureMode === 'raw' ? 'pointerrawupdate' : 'getCoalescedEvents'
-        } • Timer ${snapshot.timerLabel}`,
+        } · ${snapshot.timerLabel}`,
         isSimulated: false,
       };
     case 'keyboard':
       return {
-        pill: 'KEYBOARD TIMING',
-        pillFg: EMERALD,
-        pillBg: 'rgba(16, 185, 129, 0.12)',
-        pillStroke: 'rgba(16, 185, 129, 0.4)',
-        envNote: 'KeyboardEvent High-Res Timestamps',
+        tag: 'KEYBOARD TIMING',
+        envNote: 'KeyboardEvent · High-Res Timestamps',
         isSimulated: false,
       };
     case 'gamepad-controller':
       return {
-        pill: 'CONTROLLER CIRCULARITY',
-        pillFg: CYAN,
-        pillBg: 'rgba(34, 211, 238, 0.12)',
-        pillStroke: 'rgba(34, 211, 238, 0.4)',
+        tag: 'CONTROLLER CIRCULARITY',
         envNote: snapshot.isSimulated
-          ? 'Simulated Signal Generator • Web Gamepad Profile'
-          : `Web Gamepad API • ${snapshot.mapping === 'standard' ? 'Standard' : 'Raw HID'} Mapping`,
+          ? 'Simulated Signal Generator · Controller Profile'
+          : `Web Gamepad API · ${snapshot.mapping === 'standard' ? 'Standard' : 'Raw HID'}`,
         isSimulated: snapshot.isSimulated,
       };
     case 'gamepad-wheel':
       return {
-        pill: 'SIM-RIG WHEEL & PEDALS',
-        pillFg: AMBER,
-        pillBg: 'rgba(245, 158, 11, 0.12)',
-        pillStroke: 'rgba(245, 158, 11, 0.4)',
+        tag: 'SIM-RIG WHEEL & PEDALS',
         envNote: snapshot.isSimulated
-          ? 'Simulated Signal Generator • 900° Telemetry Profile'
-          : `Web Gamepad API • ${snapshot.steeringLockDeg}° Lock`,
+          ? 'Simulated Signal Generator · 900° Profile'
+          : `Web Gamepad API · ${snapshot.steeringLockDeg}° Lock`,
         isSimulated: snapshot.isSimulated,
       };
   }
@@ -276,32 +209,29 @@ function drawMouseVisuals(
   w: number,
   h: number,
 ): void {
-  const gap = 16;
-  const panelW = (w - gap) / 2;
+  const half = Math.floor(w / 2);
 
   // Left: Polling Timeline
-  const left = drawPanel(
+  const left = drawPanelFrame(
     ctx,
     x,
     y,
-    panelW,
+    half,
     h,
-    'Polling Rate Timeline',
-    snap.captureMode === 'raw' ? 'Raw Unthrottled' : 'Coalesced Fallback',
-    CYAN,
+    'Polling Timeline',
+    snap.captureMode === 'raw' ? 'RAW · 4.0s' : 'COALESCED · 4.0s',
   );
   drawMiniPollingTimeline(ctx, snap.timelineHz, left.px, left.py, left.pw, left.ph);
 
-  // Right: Interval Distribution Histogram
-  const right = drawPanel(
+  // Right: Interval Distribution Histogram (flush 1px seam)
+  const right = drawPanelFrame(
     ctx,
-    x + panelW + gap,
+    x + half - 1,
     y,
-    panelW,
+    w - half + 1,
     h,
-    'Interval Distribution Histogram',
-    `${snap.sampleCount} active samples`,
-    EMERALD,
+    'Interval Distribution',
+    `${snap.sampleCount} samples · idle >100ms filtered`,
   );
   drawMiniHistogram(ctx, snap, right.px, right.py, right.pw, right.ph);
 }
@@ -314,18 +244,16 @@ function drawMiniPollingTimeline(
   w: number,
   h: number,
 ): void {
-  const padL = 44;
-  const padR = 14;
-  const padT = 18;
-  const padB = 22;
+  const padL = 48;
+  const padR = 16;
+  const padT = 22;
+  const padB = 26;
   const pw = w - padL - padR;
   const ph = h - padT - padB;
   const bottomY = y + padT + ph;
 
   let maxHz = 0;
-  for (const v of series) {
-    if (v > maxHz) maxHz = v;
-  }
+  for (const v of series) if (v > maxHz) maxHz = v;
   const scaleMax =
     maxHz <= 200
       ? 250
@@ -340,13 +268,13 @@ function drawMiniPollingTimeline(
               : 8800;
 
   const steps = [8000, 4000, 2000, 1000, 500, 125].filter((s) => s <= scaleMax * 0.98);
-  ctx.font = `500 10px ${FONT_MONO}`;
+  ctx.font = `400 10px ${FONT_MONO}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   let lastLabelY = Number.NEGATIVE_INFINITY;
   for (const hz of steps) {
     const gy = bottomY - (hz / scaleMax) * ph;
-    ctx.strokeStyle = 'rgba(30, 37, 48, 0.7)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x + padL, gy);
@@ -354,25 +282,25 @@ function drawMiniPollingTimeline(
     ctx.stroke();
 
     if (gy - lastLabelY >= 16 && bottomY - gy >= 15) {
-      ctx.fillStyle = TEXT_DIM;
+      ctx.fillStyle = TEXT_MUTED;
       ctx.fillText(hz >= 1000 ? `${hz / 1000}k` : `${hz}`, x + padL - 8, gy);
       lastLabelY = gy;
     }
   }
 
-  ctx.strokeStyle = BORDER;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
   ctx.beginPath();
   ctx.moveTo(x + padL, bottomY);
   ctx.lineTo(x + w - padR, bottomY);
   ctx.stroke();
-  ctx.fillStyle = TEXT_DIM;
+  ctx.fillStyle = TEXT_MUTED;
   ctx.fillText('0', x + padL - 8, bottomY);
 
   if (series.length < 2) {
-    ctx.fillStyle = TEXT_DIM;
+    ctx.fillStyle = TEXT_MUTED;
     ctx.textAlign = 'center';
-    ctx.font = `500 12px ${FONT_MONO}`;
-    ctx.fillText('No polling timeline samples captured', x + padL + pw / 2, y + padT + ph / 2);
+    ctx.font = `400 11px ${FONT_MONO}`;
+    ctx.fillText('NO POLLING SAMPLES CAPTURED', x + padL + pw / 2, y + padT + ph / 2);
     return;
   }
 
@@ -394,14 +322,14 @@ function drawMiniPollingTimeline(
   ctx.lineTo(x + padL, bottomY);
   ctx.closePath();
 
-  const grad = ctx.createLinearGradient(0, y + padT, 0, bottomY);
-  grad.addColorStop(0, 'rgba(34, 211, 238, 0.30)');
-  grad.addColorStop(1, 'rgba(34, 211, 238, 0.02)');
-  ctx.fillStyle = grad;
+  const fade = ctx.createLinearGradient(0, y + padT, 0, bottomY);
+  fade.addColorStop(0, 'rgba(255, 85, 0, 0.09)');
+  fade.addColorStop(1, 'rgba(255, 85, 0, 0)');
+  ctx.fillStyle = fade;
   ctx.fill();
 
-  ctx.strokeStyle = CYAN;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = SIGNAL_ORANGE;
+  ctx.lineWidth = 1.75;
   ctx.lineJoin = 'round';
   ctx.stroke(line);
 }
@@ -415,15 +343,15 @@ function drawMiniHistogram(
   h: number,
 ): void {
   const hist = snap.histogram;
-  const padL = 18;
-  const padR = 18;
-  const padT = 22;
+  const padL = 20;
+  const padR = 20;
+  const padT = 26;
   const padB = 28;
   const pw = w - padL - padR;
   const ph = h - padT - padB;
   const bottomY = y + padT + ph;
 
-  ctx.strokeStyle = 'rgba(30, 37, 48, 0.7)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
   ctx.lineWidth = 1;
   for (let g = 0; g <= 3; g++) {
     const gy = y + padT + (ph * g) / 3;
@@ -434,17 +362,17 @@ function drawMiniHistogram(
   }
 
   if (hist.sampleCount === 0) {
-    ctx.fillStyle = TEXT_DIM;
+    ctx.fillStyle = TEXT_MUTED;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `500 12px ${FONT_MONO}`;
-    ctx.fillText('No interval samples captured', x + padL + pw / 2, y + padT + ph / 2);
+    ctx.font = `400 11px ${FONT_MONO}`;
+    ctx.fillText('NO INTERVAL SAMPLES CAPTURED', x + padL + pw / 2, y + padT + ph / 2);
     return;
   }
 
   const count = hist.bins.length;
   const slotW = pw / count;
-  const barGap = 2.5;
+  const barGap = 1.5;
   const barW = Math.max(2, slotW - barGap);
   const binSpanMs = (hist.maxMs - hist.minMs) / count;
 
@@ -452,8 +380,8 @@ function drawMiniHistogram(
     const c = hist.bins[i];
     if (c === 0) continue;
     const center = hist.minMs + (i + 0.5) * binSpanMs;
-    const bh = Math.max(3, (c / hist.maxBinCount) * (ph - 4));
-    const bx = x + padL + i * slotW + barGap / 2;
+    const bh = Math.max(2, (c / hist.maxBinCount) * (ph - 4));
+    const bx = x + padL + i * slotW;
     const by = bottomY - bh;
 
     const isOutlier =
@@ -466,47 +394,45 @@ function drawMiniHistogram(
       (center > hist.meanMs * 1.4 ||
         (hist.stdDevMs > 0.05 && Math.abs(center - hist.meanMs) > hist.stdDevMs * 1.6));
 
-    if (isOutlier) ctx.fillStyle = ROSE;
-    else if (isJitter) ctx.fillStyle = AMBER;
-    else if (Math.abs(center - hist.meanMs) <= binSpanMs * 1.1) ctx.fillStyle = EMERALD;
-    else ctx.fillStyle = 'rgba(34, 211, 238, 0.78)';
-    ctx.fillRect(bx, by, barW, bh);
+    if (isOutlier) ctx.fillStyle = FAULT;
+    else if (isJitter) ctx.fillStyle = WARN;
+    else if (c === hist.maxBinCount) ctx.fillStyle = TEXT_PRIMARY;
+    else ctx.fillStyle = '#71717A';
+    ctx.fillRect(Math.round(bx), Math.round(by), Math.max(1, Math.floor(barW)), Math.ceil(bh));
   }
 
-  // Mean marker
   if (hist.meanMs >= hist.minMs && hist.meanMs <= hist.maxMs) {
     const mx =
       x + padL + ((hist.meanMs - hist.minMs) / (hist.maxMs - hist.minMs)) * pw;
     ctx.save();
-    ctx.strokeStyle = EMERALD;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = OPTIMAL;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(mx, y + padT);
     ctx.lineTo(mx, bottomY);
     ctx.stroke();
     ctx.restore();
 
-    ctx.fillStyle = EMERALD;
-    ctx.font = `600 10px ${FONT_MONO}`;
+    ctx.fillStyle = OPTIMAL;
+    ctx.font = `500 10px ${FONT_MONO}`;
     ctx.textBaseline = 'bottom';
-    ctx.textAlign = mx > x + w * 0.7 ? 'right' : 'left';
+    ctx.textAlign = mx > x + w * 0.72 ? 'right' : 'left';
     ctx.fillText(
-      `μ ${hist.meanMs.toFixed(2)} ms`,
-      mx > x + w * 0.7 ? mx - 5 : mx + 5,
+      `μ ${hist.meanMs.toFixed(2)}ms`,
+      mx > x + w * 0.72 ? mx - 5 : mx + 5,
       y + padT - 4,
     );
   }
 
-  // X ticks
-  ctx.fillStyle = TEXT_DIM;
-  ctx.font = `500 10px ${FONT_MONO}`;
+  ctx.fillStyle = TEXT_MUTED;
+  ctx.font = `400 10px ${FONT_MONO}`;
   ctx.textBaseline = 'bottom';
   for (let t = 0; t <= 4; t++) {
     const val = hist.minMs + ((hist.maxMs - hist.minMs) * t) / 4;
     const tx = x + padL + (pw * t) / 4;
     ctx.textAlign = t === 0 ? 'left' : t === 4 ? 'right' : 'center';
-    ctx.fillText(`${val.toFixed(hist.maxMs < 2 ? 2 : 1)}ms`, tx, y + h - 6);
+    ctx.fillText(`${val.toFixed(hist.maxMs < 2 ? 2 : 1)}ms`, tx, y + h - 8);
   }
 }
 
@@ -518,32 +444,27 @@ function drawKeyboardVisuals(
   w: number,
   h: number,
 ): void {
-  const gap = 16;
-  const panelW = (w - gap) / 2;
+  const half = Math.floor(w / 2);
 
-  // Left: Recent Tap Bar Strip
-  const left = drawPanel(
+  const left = drawPanelFrame(
     ctx,
     x,
     y,
-    panelW,
+    half,
     h,
     'Recent Tap Durations (Last 30)',
-    `${snap.totalTaps} total taps`,
-    CYAN,
+    `${snap.totalTaps} taps`,
   );
   drawMiniTapStrip(ctx, snap, left.px, left.py, left.pw, left.ph);
 
-  // Right: SOCD / Counter-Strafe Strip
-  const right = drawPanel(
+  const right = drawPanelFrame(
     ctx,
-    x + panelW + gap,
+    x + half - 1,
     y,
-    panelW,
+    w - half + 1,
     h,
     `SOCD / Counter-Strafe (${snap.pairALabel} ↔ ${snap.pairBLabel})`,
     snap.socdConsistencyScore !== null ? `Score ${snap.socdConsistencyScore}%` : 'Last 12',
-    AMBER,
   );
   drawMiniSocdStrip(ctx, snap, right.px, right.py, right.pw, right.ph);
 }
@@ -557,57 +478,57 @@ function drawMiniTapStrip(
   h: number,
 ): void {
   const padL = 42;
-  const padR = 14;
-  const padT = 22;
-  const padB = 26;
+  const padR = 16;
+  const padT = 26;
+  const padB = 28;
   const pw = w - padL - padR;
   const ph = h - padT - padB;
   const bottomY = y + padT + ph;
 
   if (snap.taps.length === 0) {
-    ctx.fillStyle = TEXT_DIM;
+    ctx.fillStyle = TEXT_MUTED;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `500 12px ${FONT_MONO}`;
-    ctx.fillText('No key taps recorded yet', x + w / 2, y + h / 2);
+    ctx.font = `400 11px ${FONT_MONO}`;
+    ctx.fillText('NO KEY TAPS RECORDED', x + w / 2, y + h / 2);
     return;
   }
 
   const maxTap = Math.max(80, ...snap.taps.map((t) => t.durationMs));
   const scaleMax = Math.min(400, Math.max(60, Math.ceil(maxTap / 20) * 20));
 
-  ctx.font = `500 10px ${FONT_MONO}`;
+  ctx.font = `400 10px ${FONT_MONO}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (let g = 0; g <= 3; g++) {
     const val = (scaleMax * g) / 3;
     const gy = bottomY - (val / scaleMax) * ph;
-    ctx.strokeStyle = g === 0 ? BORDER : 'rgba(30, 37, 48, 0.7)';
+    ctx.strokeStyle = g === 0 ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.06)';
     ctx.beginPath();
     ctx.moveTo(x + padL, gy);
     ctx.lineTo(x + w - padR, gy);
     ctx.stroke();
-    ctx.fillStyle = TEXT_DIM;
+    ctx.fillStyle = TEXT_MUTED;
     ctx.fillText(`${Math.round(val)}`, x + padL - 8, gy);
   }
 
   const slots = 30;
   const slotW = pw / slots;
-  const barW = Math.max(4, slotW * 0.74);
+  const barW = Math.max(4, slotW * 0.72);
   const startOffset = slots - snap.taps.length;
 
   for (let i = 0; i < snap.taps.length; i++) {
     const t = snap.taps[i];
-    const bh = Math.max(4, (Math.min(scaleMax, t.durationMs) / scaleMax) * ph);
+    const bh = Math.max(3, (Math.min(scaleMax, t.durationMs) / scaleMax) * ph);
     const bx = x + padL + (startOffset + i) * slotW + (slotW - barW) / 2;
     const by = bottomY - bh;
     ctx.fillStyle =
-      t.durationMs < 35 ? EMERALD : t.durationMs <= 90 ? CYAN : AMBER;
-    ctx.fillRect(bx, by, barW, bh);
+      t.durationMs < 35 ? OPTIMAL : t.durationMs <= 90 ? TEXT_PRIMARY : WARN;
+    ctx.fillRect(Math.round(bx), Math.round(by), Math.round(barW), Math.ceil(bh));
 
     if (i % 2 === snap.taps.length % 2 || snap.taps.length <= 15) {
-      ctx.fillStyle = TEXT_DIM;
-      ctx.font = `500 8.5px ${FONT_MONO}`;
+      ctx.fillStyle = TEXT_MUTED;
+      ctx.font = `400 8.5px ${FONT_MONO}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(t.label.slice(0, 2), bx + barW / 2, bottomY + 6);
@@ -617,8 +538,8 @@ function drawMiniTapStrip(
   if (snap.shortestTapMs !== null && snap.shortestTapMs <= scaleMax) {
     const pbY = bottomY - (snap.shortestTapMs / scaleMax) * ph;
     ctx.save();
-    ctx.strokeStyle = EMERALD;
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = SIGNAL_ORANGE;
+    ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(x + padL, pbY);
@@ -626,11 +547,15 @@ function drawMiniTapStrip(
     ctx.stroke();
     ctx.restore();
 
-    ctx.fillStyle = EMERALD;
-    ctx.font = `600 10px ${FONT_MONO}`;
+    ctx.fillStyle = SIGNAL_ORANGE;
+    ctx.font = `500 10px ${FONT_MONO}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(`PB ${snap.shortestTapMs.toFixed(1)} ms`, x + padL + 4, Math.max(y + padT + 10, pbY - 3));
+    ctx.fillText(
+      `PB ${snap.shortestTapMs.toFixed(1)}ms`,
+      x + padL + 4,
+      Math.max(y + padT + 10, pbY - 3),
+    );
   }
 }
 
@@ -657,55 +582,55 @@ function drawMiniSocdStrip(
   const pxPerMs = (ph / 2 - 14) / maxRangeMs;
   const bandH = Math.max(8, 10 * pxPerMs);
 
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.09)';
+  ctx.fillStyle = 'rgba(34, 197, 94, 0.06)';
   ctx.fillRect(x + padL, midY - bandH, pw, bandH * 2);
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.strokeStyle = OPTIMAL;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x + padL, midY);
   ctx.lineTo(x + w - padR, midY);
   ctx.stroke();
 
-  ctx.font = `600 9.5px ${FONT_MONO}`;
+  ctx.font = `400 9.5px ${FONT_MONO}`;
   ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.8)';
+  ctx.fillStyle = WARN;
   ctx.textBaseline = 'top';
-  ctx.fillText('▲ OVERLAP (+ms)', x + padL, y + 8);
-  ctx.fillStyle = 'rgba(34, 211, 238, 0.8)';
+  ctx.fillText('OVERLAP +ms', x + padL, y + 8);
+  ctx.fillStyle = SECONDARY;
   ctx.textBaseline = 'bottom';
-  ctx.fillText('▼ GAP / DEAD-TIME (−ms)', x + padL, y + h - 8);
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.9)';
+  ctx.fillText('GAP −ms', x + padL, y + h - 8);
+  ctx.fillStyle = OPTIMAL;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.fillText('0.0 ms', x + w - padR, midY - 10);
+  ctx.fillText('0.0ms', x + w - padR, midY - 10);
 
   if (snap.socdTransitions.length === 0) {
-    ctx.fillStyle = TEXT_DIM;
+    ctx.fillStyle = TEXT_MUTED;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `500 12px ${FONT_MONO}`;
-    ctx.fillText('No SOCD transitions recorded yet', x + w / 2, midY + 24);
+    ctx.font = `400 11px ${FONT_MONO}`;
+    ctx.fillText('NO SOCD TRANSITIONS RECORDED', x + w / 2, midY + 24);
     return;
   }
 
   const slots = 12;
   const slotW = pw / slots;
-  const barW = Math.max(12, Math.min(26, slotW * 0.56));
+  const barW = Math.max(12, Math.min(26, slotW * 0.54));
   const startOffset = slots - snap.socdTransitions.length;
 
   for (let i = 0; i < snap.socdTransitions.length; i++) {
     const t = snap.socdTransitions[i];
     const cx = x + padL + (startOffset + i + 0.5) * slotW;
     const clamped = Math.max(-maxRangeMs, Math.min(maxRangeMs, t.deltaMs));
-    const bh = Math.max(5, Math.abs(clamped) * pxPerMs);
+    const bh = Math.max(4, Math.abs(clamped) * pxPerMs);
     const by = clamped >= 0 ? midY - bh : midY;
 
     ctx.fillStyle =
-      t.kind === 'clean' ? EMERALD : t.kind === 'overlap' ? AMBER : CYAN;
-    ctx.fillRect(cx - barW / 2, by, barW, bh);
+      t.kind === 'clean' ? OPTIMAL : t.kind === 'overlap' ? WARN : SECONDARY;
+    ctx.fillRect(Math.round(cx - barW / 2), Math.round(by), Math.round(barW), Math.round(bh));
 
-    ctx.font = `600 10px ${FONT_MONO}`;
+    ctx.font = `500 10px ${FONT_MONO}`;
     ctx.textAlign = 'center';
     const sign = t.deltaMs > 0 ? '+' : t.deltaMs < 0 ? '−' : '';
     const txt = `${sign}${Math.abs(t.deltaMs).toFixed(0)}`;
@@ -729,10 +654,9 @@ function drawMiniCircularityRadar(
 ): void {
   const cx = x + w * 0.36;
   const cy = y + h * 0.5;
-  const unitR = Math.min(w * 0.28, h * 0.39);
+  const unitR = Math.min(w * 0.27, h * 0.37);
 
-  // Concentric rings
-  ctx.strokeStyle = 'rgba(30, 37, 48, 0.85)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
   ctx.lineWidth = 1;
   for (const f of [0.25, 0.5, 0.75]) {
     ctx.beginPath();
@@ -740,41 +664,45 @@ function drawMiniCircularityRadar(
     ctx.stroke();
   }
 
-  // Deadzone ring
+  // Degree ticks
+  for (let d = 0; d < 360; d += 90) {
+    const a = (d * Math.PI) / 180;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * unitR * 1.04, cy + Math.sin(a) * unitR * 1.04);
+    ctx.lineTo(cx + Math.cos(a) * unitR * 1.13, cy + Math.sin(a) * unitR * 1.13);
+    ctx.stroke();
+  }
+
   if (stick.deadzonePct > 0) {
     const dzR = (stick.deadzonePct / 100) * unitR;
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
+    ctx.fillStyle = 'rgba(234, 179, 8, 0.1)';
+    ctx.strokeStyle = 'rgba(234, 179, 8, 0.5)';
     ctx.beginPath();
     ctx.arc(cx, cy, dzR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
 
-  // Crosshair
-  ctx.strokeStyle = 'rgba(51, 65, 85, 0.65)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
   ctx.beginPath();
-  ctx.moveTo(cx - unitR * 1.15, cy);
-  ctx.lineTo(cx + unitR * 1.15, cy);
-  ctx.moveTo(cx, cy - unitR * 1.15);
-  ctx.lineTo(cx, cy + unitR * 1.15);
+  ctx.moveTo(cx - unitR * 1.08, cy);
+  ctx.lineTo(cx + unitR * 1.08, cy);
+  ctx.moveTo(cx, cy - unitR * 1.08);
+  ctx.lineTo(cx, cy + unitR * 1.08);
   ctx.stroke();
 
-  // Ideal r = 1.0 circle
   ctx.save();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.arc(cx, cy, unitR, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
-  // 72-sector polygon
   const count = 72;
   let sampled = 0;
-  for (let i = 0; i < count; i++) {
-    if (stick.sectorSampled[i]) sampled++;
-  }
+  for (let i = 0; i < count; i++) if (stick.sectorSampled[i]) sampled++;
 
   if (sampled > 0) {
     ctx.beginPath();
@@ -788,12 +716,10 @@ function drawMiniCircularityRadar(
       if (!started) {
         ctx.moveTo(px, py);
         started = true;
-      } else {
-        ctx.lineTo(px, py);
-      }
+      } else ctx.lineTo(px, py);
     }
     if (sampled >= 3) ctx.closePath();
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.1)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.fill();
 
     let prev = -1;
@@ -807,8 +733,8 @@ function drawMiniCircularityRadar(
         const a2 = ((i + 0.5) * 5 * Math.PI) / 180;
         const r2 = Math.min(1.22, stick.sectorMax[i]);
         const err = Math.max(Math.abs(r1 - 1), Math.abs(r2 - 1));
-        ctx.strokeStyle = err <= 0.05 ? EMERALD : err <= 0.12 ? AMBER : ROSE;
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = err <= 0.05 ? TEXT_PRIMARY : err <= 0.12 ? SIGNAL_ORANGE : FAULT;
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a1) * r1 * unitR, cy + Math.sin(a1) * r1 * unitR);
         ctx.lineTo(cx + Math.cos(a2) * r2 * unitR, cy + Math.sin(a2) * r2 * unitR);
@@ -822,53 +748,53 @@ function drawMiniCircularityRadar(
       const a2 = ((first + 0.5) * 5 * Math.PI) / 180;
       const r2 = Math.min(1.22, stick.sectorMax[first]);
       const err = Math.max(Math.abs(r1 - 1), Math.abs(r2 - 1));
-      ctx.strokeStyle = err <= 0.05 ? EMERALD : err <= 0.12 ? AMBER : ROSE;
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = err <= 0.05 ? TEXT_PRIMARY : err <= 0.12 ? SIGNAL_ORANGE : FAULT;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a1) * r1 * unitR, cy + Math.sin(a1) * r1 * unitR);
       ctx.lineTo(cx + Math.cos(a2) * r2 * unitR, cy + Math.sin(a2) * r2 * unitR);
       ctx.stroke();
     }
   } else {
-    ctx.fillStyle = TEXT_DIM;
-    ctx.font = `500 10px ${FONT_MONO}`;
+    ctx.fillStyle = TEXT_MUTED;
+    ctx.font = `400 10px ${FONT_MONO}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Sweep gate', cx, cy + unitR * 0.55);
+    ctx.fillText('SWEEP GATE', cx, cy + unitR * 0.55);
   }
 
-  // Right-side compact stats column inside panel
+  // Right stats column
   const sx = x + w * 0.67;
   const rows: Array<[string, string, string]> = [
     [
-      'AVG ERROR',
+      'Avg Error',
       stick.sampledSectors > 0 ? `${stick.avgErrorPct.toFixed(1)}%` : '—',
       stick.sampledSectors === 0
-        ? TEXT_DIM
+        ? TEXT_MUTED
         : stick.avgErrorPct <= 6
-          ? EMERALD
+          ? OPTIMAL
           : stick.avgErrorPct <= 12
-            ? AMBER
-            : ROSE,
+            ? WARN
+            : FAULT,
     ],
-    ['COVERAGE', `${stick.sampledSectors}/72`, CYAN],
+    ['Coverage', `${stick.sampledSectors}/72`, TEXT_PRIMARY],
     [
-      'REST OFFSET',
+      'Rest Offset',
       `${stick.restOffsetPct.toFixed(1)}%`,
-      stick.restOffsetPct <= stick.deadzonePct ? EMERALD : AMBER,
+      stick.restOffsetPct <= stick.deadzonePct ? OPTIMAL : WARN,
     ],
-    ['DEADZONE', `${stick.deadzonePct}%`, AMBER],
+    ['Deadzone', `${stick.deadzonePct}%`, TEXT_SECONDARY],
   ];
 
   rows.forEach(([label, val, color], idx) => {
-    const ry = y + 36 + idx * 54;
-    ctx.fillStyle = TEXT_DIM;
-    ctx.font = `600 9.5px ${FONT_SANS}`;
+    const ry = y + 48 + idx * 58;
+    ctx.fillStyle = TEXT_MUTED;
+    ctx.font = `500 10px ${FONT_SANS}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText(label, sx, ry);
     ctx.fillStyle = color;
-    ctx.font = `700 20px ${FONT_MONO}`;
+    ctx.font = `500 21px ${FONT_MONO}`;
     ctx.fillText(val, sx, ry + 15);
   });
 }
@@ -881,30 +807,27 @@ function drawControllerVisuals(
   w: number,
   h: number,
 ): void {
-  const gap = 16;
-  const panelW = (w - gap) / 2;
+  const half = Math.floor(w / 2);
 
-  const left = drawPanel(
+  const left = drawPanelFrame(
     ctx,
     x,
     y,
-    panelW,
+    half,
     h,
-    'Left Stick Circularity Radar',
+    'Left Stick Circularity',
     `${snap.leftStick.sampledSectors}/72 sectors`,
-    CYAN,
   );
   drawMiniCircularityRadar(ctx, snap.leftStick, left.px, left.py, left.pw, left.ph);
 
-  const right = drawPanel(
+  const right = drawPanelFrame(
     ctx,
-    x + panelW + gap,
+    x + half - 1,
     y,
-    panelW,
+    w - half + 1,
     h,
-    'Right Stick Circularity Radar',
+    'Right Stick Circularity',
     `${snap.rightStick.sampledSectors}/72 sectors`,
-    CYAN,
   );
   drawMiniCircularityRadar(ctx, snap.rightStick, right.px, right.py, right.pw, right.ph);
 }
@@ -917,55 +840,75 @@ function drawWheelVisuals(
   w: number,
   h: number,
 ): void {
-  const panel = drawPanel(
+  const panel = drawPanelFrame(
     ctx,
     x,
     y,
     w,
     h,
-    '3-Channel Pedal Potentiometer Oscilloscope',
-    `Throttle (Emerald) • Brake (Rose) • Clutch (Cyan) • ${snap.totalSpikes} spikes`,
-    ROSE,
+    'Potentiometer Oscilloscope',
+    `THR (#22C55E) · BRK (#EF4444) · CLT (#38BDF8) · ${snap.totalSpikes} spikes`,
   );
 
   const padL = 48;
   const padR = 18;
-  const padT = 20;
+  const padT = 26;
   const padB = 26;
   const pw = panel.pw - padL - padR;
   const ph = panel.ph - padT - padB;
   const bottomY = panel.py + padT + ph;
 
-  ctx.font = `500 10px ${FONT_MONO}`;
+  ctx.font = `400 10px ${FONT_MONO}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (const pct of [0, 25, 50, 75, 100]) {
     const gy = bottomY - (pct / 100) * ph;
     ctx.strokeStyle =
-      pct === 0 || pct === 100 ? 'rgba(51, 65, 85, 0.7)' : 'rgba(30, 37, 48, 0.7)';
+      pct === 0 || pct === 100 ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.06)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(panel.px + padL, gy);
     ctx.lineTo(panel.px + panel.pw - padR, gy);
     ctx.stroke();
-    ctx.fillStyle = TEXT_DIM;
+    ctx.fillStyle = TEXT_MUTED;
     ctx.fillText(`${pct}%`, panel.px + padL - 8, gy);
   }
 
   const count = snap.scopeThrottle.length;
   if (count < 2) {
-    ctx.fillStyle = TEXT_DIM;
+    ctx.fillStyle = TEXT_MUTED;
     ctx.textAlign = 'center';
-    ctx.font = `500 12px ${FONT_MONO}`;
-    ctx.fillText('No pedal oscilloscope trace captured', panel.px + padL + pw / 2, panel.py + padT + ph / 2);
+    ctx.font = `400 11px ${FONT_MONO}`;
+    ctx.fillText(
+      'NO PEDAL OSCILLOSCOPE TRACE CAPTURED',
+      panel.px + padL + pw / 2,
+      panel.py + padT + ph / 2,
+    );
     return;
   }
 
   const stepX = pw / Math.max(1, count - 1);
+
+  // Top-edge spike ticks + vertical hairlines
+  for (let i = 0; i < count; i++) {
+    const mask = snap.scopeSpikeMask[i];
+    if (!mask) continue;
+    const px = panel.px + padL + i * stepX;
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(px, panel.py + padT);
+    ctx.lineTo(px, bottomY);
+    ctx.stroke();
+
+    ctx.fillStyle = mask & 2 ? FAULT : WARN;
+    ctx.fillRect(px - 1.5, panel.py + padT - 11, 3, 9);
+  }
+
   const drawTrace = (buf: number[], color: string) => {
     ctx.beginPath();
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 1.9;
     ctx.lineJoin = 'round';
     for (let i = 0; i < count; i++) {
       const px = panel.px + padL + i * stepX;
@@ -976,39 +919,9 @@ function drawWheelVisuals(
     ctx.stroke();
   };
 
-  drawTrace(snap.scopeClutch, CYAN);
-  drawTrace(snap.scopeThrottle, EMERALD);
-  drawTrace(snap.scopeBrake, ROSE);
-
-  for (let i = 0; i < count; i++) {
-    const mask = snap.scopeSpikeMask[i];
-    if (!mask) continue;
-    const px = panel.px + padL + i * stepX;
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(px, panel.py + padT);
-    ctx.lineTo(px, bottomY);
-    ctx.stroke();
-
-    const drawDiamond = (val: number, color: string) => {
-      const py = bottomY - Math.max(0, Math.min(1, val)) * ph;
-      ctx.fillStyle = color;
-      ctx.strokeStyle = BG_OBSIDIAN;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(px, py - 6);
-      ctx.lineTo(px + 5, py);
-      ctx.lineTo(px, py + 6);
-      ctx.lineTo(px - 5, py);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    };
-    if (mask & 1) drawDiamond(snap.scopeThrottle[i], AMBER);
-    if (mask & 2) drawDiamond(snap.scopeBrake[i], ROSE);
-    if (mask & 4) drawDiamond(snap.scopeClutch[i], CYAN);
-  }
+  drawTrace(snap.scopeClutch, SECONDARY);
+  drawTrace(snap.scopeThrottle, OPTIMAL);
+  drawTrace(snap.scopeBrake, FAULT);
 }
 
 function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
@@ -1019,44 +932,45 @@ function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
           label: 'Peak Polling',
           value: `${Math.round(snapshot.peakHz)}`,
           unit: 'Hz',
-          accent: snapshot.peakHz > 0 ? EMERALD : TEXT_MUTED,
+          color: snapshot.peakHz > 0 ? TEXT_PRIMARY : TEXT_MUTED,
+          hero: true,
         },
         {
-          label: 'Avg Polling',
+          label: 'Average',
           value: snapshot.sampleCount > 0 ? `${Math.round(snapshot.avgHz)}` : '—',
           unit: snapshot.sampleCount > 0 ? 'Hz' : undefined,
-          accent: snapshot.sampleCount > 0 ? CYAN : TEXT_MUTED,
+          color: snapshot.sampleCount > 0 ? TEXT_PRIMARY : TEXT_MUTED,
         },
         {
           label: 'Mean Interval',
           value: snapshot.sampleCount > 0 ? snapshot.meanIntervalMs.toFixed(2) : '—',
           unit: snapshot.sampleCount > 0 ? 'ms' : undefined,
-          accent: TEXT_PRIMARY,
+          color: snapshot.sampleCount > 0 ? TEXT_PRIMARY : TEXT_MUTED,
         },
         {
-          label: 'Jitter StdDev',
+          label: 'Jitter σ',
           value: snapshot.sampleCount > 1 ? snapshot.stdDevMs.toFixed(2) : '—',
           unit: snapshot.sampleCount > 1 ? 'ms' : undefined,
-          accent:
+          color:
             snapshot.sampleCount <= 1
               ? TEXT_MUTED
               : snapshot.stdDevMs < 0.35
-                ? EMERALD
+                ? OPTIMAL
                 : snapshot.stdDevMs < 1.0
-                  ? AMBER
-                  : ROSE,
+                  ? WARN
+                  : FAULT,
         },
         {
-          label: 'P99 Interval',
+          label: 'P99',
           value: snapshot.sampleCount > 0 ? snapshot.p99IntervalMs.toFixed(2) : '—',
           unit: snapshot.sampleCount > 0 ? 'ms' : undefined,
-          accent: snapshot.sampleCount > 0 ? AMBER : TEXT_MUTED,
+          color: snapshot.sampleCount > 0 ? TEXT_PRIMARY : TEXT_MUTED,
         },
         {
-          label: 'Chatter Events',
+          label: 'Chatter',
           value: `${snapshot.totalChatter}`,
-          accent: snapshot.totalChatter > 0 ? ROSE : EMERALD,
-          sub: `${snapshot.totalClicks} clicks tested`,
+          color: snapshot.totalChatter > 0 ? FAULT : OPTIMAL,
+          sub: `${snapshot.totalClicks} clicks`,
         },
       ];
     case 'keyboard':
@@ -1065,30 +979,31 @@ function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
           label: 'Shortest Tap',
           value: snapshot.shortestTapMs !== null ? snapshot.shortestTapMs.toFixed(1) : '—',
           unit: snapshot.shortestTapMs !== null ? 'ms' : undefined,
-          accent: snapshot.shortestTapMs !== null ? EMERALD : TEXT_MUTED,
+          color: snapshot.shortestTapMs !== null ? TEXT_PRIMARY : TEXT_MUTED,
+          hero: true,
         },
         {
           label: 'Avg Tap',
           value: snapshot.avgTapMs !== null ? snapshot.avgTapMs.toFixed(1) : '—',
           unit: snapshot.avgTapMs !== null ? 'ms' : undefined,
-          accent: snapshot.avgTapMs !== null ? CYAN : TEXT_MUTED,
+          color: snapshot.avgTapMs !== null ? TEXT_PRIMARY : TEXT_MUTED,
           sub: `${snapshot.totalTaps} taps`,
         },
         {
           label: 'Max NKRO',
           value: `${snapshot.maxNkro}`,
           unit: 'keys',
-          accent: snapshot.maxNkro > 0 ? CYAN : TEXT_MUTED,
-          sub: `${snapshot.testedCount}/87 tested`,
+          color: snapshot.maxNkro > 0 ? TEXT_PRIMARY : TEXT_MUTED,
+          sub: `${snapshot.testedCount}/87`,
         },
         {
           label: 'Scan Est.',
           value:
             snapshot.scanMinDeltaMs !== null ? snapshot.scanMinDeltaMs.toFixed(2) : '—',
           unit: snapshot.scanMinDeltaMs !== null ? 'ms' : undefined,
-          accent: snapshot.scanMinDeltaMs !== null ? AMBER : TEXT_MUTED,
+          color: snapshot.scanMinDeltaMs !== null ? WARN : TEXT_MUTED,
           sub:
-            snapshot.scanEstimatedHz !== null ? `~${snapshot.scanEstimatedHz} Hz` : undefined,
+            snapshot.scanEstimatedHz !== null ? `~${snapshot.scanEstimatedHz}Hz` : undefined,
         },
         {
           label: 'SOCD Clean',
@@ -1097,8 +1012,7 @@ function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
               ? `${Math.round(snapshot.socdCleanRatePct)}`
               : '—',
           unit: snapshot.socdCleanRatePct !== null ? '%' : undefined,
-          accent: snapshot.socdCleanRatePct !== null ? EMERALD : TEXT_MUTED,
-          sub: '<10 ms handoff',
+          color: snapshot.socdCleanRatePct !== null ? OPTIMAL : TEXT_MUTED,
         },
         {
           label: 'Avg Offset',
@@ -1109,26 +1023,18 @@ function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
                 ).toFixed(1)}`
               : '—',
           unit: snapshot.socdAvgOffsetMs !== null ? 'ms' : undefined,
-          accent:
+          color:
             snapshot.socdAvgOffsetMs === null
               ? TEXT_MUTED
               : Math.abs(snapshot.socdAvgOffsetMs) < 10
-                ? EMERALD
+                ? OPTIMAL
                 : snapshot.socdAvgOffsetMs > 0
-                  ? AMBER
-                  : CYAN,
-          sub: `${snapshot.pairALabel} ↔ ${snapshot.pairBLabel}`,
+                  ? WARN
+                  : SECONDARY,
         },
       ];
     case 'gamepad-controller':
       return [
-        {
-          label: 'Effective Rate',
-          value: `${Math.round(snapshot.effectiveHz)}`,
-          unit: 'Hz',
-          accent: snapshot.effectiveHz > 0 ? CYAN : TEXT_MUTED,
-          sub: snapshot.mapping === 'standard' ? 'Standard mapping' : 'Raw HID',
-        },
         {
           label: 'L-Stick Error',
           value:
@@ -1136,15 +1042,16 @@ function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
               ? snapshot.leftStick.avgErrorPct.toFixed(1)
               : '—',
           unit: snapshot.leftStick.sampledSectors > 0 ? '%' : undefined,
-          accent:
+          color:
             snapshot.leftStick.sampledSectors === 0
               ? TEXT_MUTED
               : snapshot.leftStick.avgErrorPct <= 6
-                ? EMERALD
+                ? OPTIMAL
                 : snapshot.leftStick.avgErrorPct <= 12
-                  ? AMBER
-                  : ROSE,
-          sub: `${snapshot.leftStick.sampledSectors}/72 sectors`,
+                  ? WARN
+                  : FAULT,
+          sub: `${snapshot.leftStick.sampledSectors}/72`,
+          hero: true,
         },
         {
           label: 'R-Stick Error',
@@ -1153,26 +1060,31 @@ function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
               ? snapshot.rightStick.avgErrorPct.toFixed(1)
               : '—',
           unit: snapshot.rightStick.sampledSectors > 0 ? '%' : undefined,
-          accent:
+          color:
             snapshot.rightStick.sampledSectors === 0
               ? TEXT_MUTED
               : snapshot.rightStick.avgErrorPct <= 6
-                ? EMERALD
+                ? OPTIMAL
                 : snapshot.rightStick.avgErrorPct <= 12
-                  ? AMBER
-                  : ROSE,
-          sub: `${snapshot.rightStick.sampledSectors}/72 sectors`,
+                  ? WARN
+                  : FAULT,
+          sub: `${snapshot.rightStick.sampledSectors}/72`,
         },
         {
-          label: 'L / R Rest Offset',
-          value: `${snapshot.leftStick.restOffsetPct.toFixed(1)} / ${snapshot.rightStick.restOffsetPct.toFixed(1)}`,
+          label: 'Effective Rate',
+          value: `${Math.round(snapshot.effectiveHz)}`,
+          unit: 'Hz',
+          color: snapshot.effectiveHz > 0 ? TEXT_PRIMARY : TEXT_MUTED,
+        },
+        {
+          label: 'Rest Offset',
+          value: `${snapshot.leftStick.restOffsetPct.toFixed(1)}/${snapshot.rightStick.restOffsetPct.toFixed(1)}`,
           unit: '%',
-          accent:
+          color:
             snapshot.leftStick.restOffsetPct <= snapshot.leftStick.deadzonePct &&
             snapshot.rightStick.restOffsetPct <= snapshot.rightStick.deadzonePct
-              ? EMERALD
-              : AMBER,
-          sub: `Deadzone ${snapshot.leftStick.deadzonePct}% / ${snapshot.rightStick.deadzonePct}%`,
+              ? OPTIMAL
+              : WARN,
         },
       ];
     case 'gamepad-wheel':
@@ -1181,36 +1093,37 @@ function buildKpis(snapshot: ExportSnapshot): CardKpi[] {
           label: 'Steering Lock',
           value: `${snapshot.steeringLockDeg}`,
           unit: '°',
-          accent: CYAN,
-          sub: `Angle ${snapshot.steeringAngleDeg >= 0 ? '+' : ''}${snapshot.steeringAngleDeg.toFixed(1)}°`,
-        },
-        {
-          label: 'Effective Rate',
-          value: `${Math.round(snapshot.effectiveHz)}`,
-          unit: 'Hz',
-          accent: snapshot.effectiveHz > 0 ? CYAN : TEXT_MUTED,
+          color: TEXT_PRIMARY,
+          sub: `${snapshot.steeringAngleDeg >= 0 ? '+' : ''}${snapshot.steeringAngleDeg.toFixed(1)}°`,
+          hero: true,
         },
         {
           label: 'Signal Health',
           value: snapshot.signalHealth,
-          accent:
+          color:
             snapshot.signalHealth === 'Spiking'
-              ? ROSE
+              ? FAULT
               : snapshot.signalHealth === 'Noisy'
-                ? AMBER
-                : EMERALD,
+                ? WARN
+                : OPTIMAL,
         },
         {
           label: 'Peak Noise',
           value: snapshot.peakNoisePct.toFixed(2),
           unit: '%',
-          accent: snapshot.peakNoisePct > 0.8 ? AMBER : EMERALD,
+          color: snapshot.peakNoisePct > 0.8 ? WARN : TEXT_PRIMARY,
         },
         {
           label: 'Total Spikes',
           value: `${snapshot.totalSpikes}`,
-          accent: snapshot.totalSpikes > 0 ? ROSE : EMERALD,
-          sub: `Brake spikes: ${snapshot.brakeSpikes}`,
+          color: snapshot.totalSpikes > 0 ? FAULT : OPTIMAL,
+          sub: `Brake ${snapshot.brakeSpikes}`,
+        },
+        {
+          label: 'Effective Rate',
+          value: `${Math.round(snapshot.effectiveHz)}`,
+          unit: 'Hz',
+          color: snapshot.effectiveHz > 0 ? TEXT_PRIMARY : TEXT_MUTED,
         },
       ];
   }
@@ -1227,154 +1140,76 @@ export function renderBenchmarkCard(
   if (!ctx) return;
 
   ctx.setTransform(CARD_SCALE, 0, 0, CARD_SCALE, 0, 0);
-  ctx.clearRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
-
-  // Obsidian background
-  ctx.fillStyle = BG_OBSIDIAN;
+  ctx.fillStyle = BG_CANVAS;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  // Subtle technical grid
-  ctx.strokeStyle = 'rgba(30, 37, 48, 0.28)';
+  // Subtle top 2px Signal Orange hairline bar
+  ctx.fillStyle = SIGNAL_ORANGE;
+  ctx.fillRect(0, 0, CARD_WIDTH, 2);
+
+  // Crisp outer 1px border
+  ctx.strokeStyle = BORDER_STRONG;
   ctx.lineWidth = 1;
-  for (let gx = 0; gx <= CARD_WIDTH; gx += 30) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, CARD_HEIGHT);
-    ctx.stroke();
-  }
-  for (let gy = 0; gy <= CARD_HEIGHT; gy += 30) {
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(CARD_WIDTH, gy);
-    ctx.stroke();
-  }
-
-  // Soft top-right radial cyan vignette
-  const glow = ctx.createRadialGradient(
-    CARD_WIDTH - 120,
-    -40,
-    20,
-    CARD_WIDTH - 120,
-    -40,
-    460,
-  );
-  glow.addColorStop(0, 'rgba(34, 211, 238, 0.09)');
-  glow.addColorStop(1, 'rgba(34, 211, 238, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
-
-  // Top 3px accent bar
-  const topGrad = ctx.createLinearGradient(0, 0, CARD_WIDTH, 0);
-  topGrad.addColorStop(0, CYAN);
-  topGrad.addColorStop(0.55, EMERALD);
-  topGrad.addColorStop(1, 'rgba(34, 211, 238, 0.15)');
-  ctx.fillStyle = topGrad;
-  ctx.fillRect(0, 0, CARD_WIDTH, 3);
-
-  // Hairline outer frame
-  ctx.strokeStyle = BORDER;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(0.75, 0.75, CARD_WIDTH - 1.5, CARD_HEIGHT - 1.5);
+  ctx.strokeRect(0.5, 0.5, CARD_WIDTH - 1, CARD_HEIGHT - 1);
 
   const meta = getModuleMeta(snapshot);
-  const padX = 34;
+  const padX = 28;
 
-  // --- Header Band ---
-  // Emblem icon
-  drawRoundedRect(ctx, padX, 24, 38, 38, 8);
-  ctx.fillStyle = 'rgba(34, 211, 238, 0.12)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
-  ctx.lineWidth = 1.25;
-  ctx.stroke();
+  // --- Header Band (y = 0..64) ---
+  ctx.fillStyle = SIGNAL_ORANGE;
+  ctx.fillRect(padX, 27, 8, 8);
 
-  ctx.strokeStyle = CYAN;
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(padX + 7, 43);
-  ctx.lineTo(padX + 13, 43);
-  ctx.lineTo(padX + 17, 32);
-  ctx.lineTo(padX + 21, 54);
-  ctx.lineTo(padX + 25, 38);
-  ctx.lineTo(padX + 28, 43);
-  ctx.lineTo(padX + 31, 43);
-  ctx.stroke();
-
-  // Wordmark
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 22px ${FONT_SANS}`;
+  ctx.fillStyle = TEXT_PRIMARY;
+  ctx.font = `600 15px ${FONT_SANS}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('INPUT', padX + 50, 38);
-  const inputW = ctx.measureText('INPUT').width;
-  ctx.fillStyle = CYAN;
-  ctx.fillText('LAB', padX + 50 + inputW, 38);
-  const labW = ctx.measureText('LAB').width;
+  ctx.fillText('INPUTLAB', padX + 18, 31.5);
 
-  const pillX = padX + 50 + inputW + labW + 16;
-  const pillW = drawPill(
-    ctx,
-    meta.pill,
-    pillX,
-    26,
-    24,
-    meta.pillFg,
-    meta.pillBg,
-    meta.pillStroke,
-  );
-
-  let leftHeaderEnd = pillX + pillW + 12;
-  if (meta.isSimulated) {
-    const simW = drawPill(
-      ctx,
-      'SIMULATED SIGNAL',
-      leftHeaderEnd,
-      26,
-      24,
-      AMBER,
-      'rgba(245, 158, 11, 0.14)',
-      'rgba(245, 158, 11, 0.5)',
-      `700 10px ${FONT_MONO}`,
-    );
-    leftHeaderEnd += simW + 12;
-  }
-
-  ctx.fillStyle = TEXT_DIM;
-  ctx.font = `500 10.5px ${FONT_MONO}`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText('PERIPHERAL DIAGNOSTICS & TELEMETRY REPORT', padX + 50, 53);
-
-  // Right-aligned Device Name & Date Stamp
-  const maxDeviceW = Math.max(180, CARD_WIDTH - padX - leftHeaderEnd - 8);
-  const cleanLabel = deviceLabel.trim() || 'Unnamed Peripheral';
-  ctx.fillStyle = TEXT_PRIMARY;
-  ctx.font = `600 16px ${FONT_SANS}`;
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'top';
-  ctx.fillText(truncateText(ctx, cleanLabel, maxDeviceW), CARD_WIDTH - padX, 24);
-
-  ctx.fillStyle = TEXT_DIM;
-  ctx.font = `500 11px ${FONT_MONO}`;
-  ctx.fillText(formatDateStamp(snapshot.capturedAt), CARD_WIDTH - padX, 49);
-
-  // Header divider
-  ctx.strokeStyle = BORDER;
-  ctx.lineWidth = 1;
+  const sepX = padX + 114;
+  ctx.strokeStyle = BORDER_HAIRLINE;
   ctx.beginPath();
-  ctx.moveTo(padX, 82);
-  ctx.lineTo(CARD_WIDTH - padX, 82);
+  ctx.moveTo(sepX, 22);
+  ctx.lineTo(sepX, 41);
   ctx.stroke();
 
-  // --- KPI Band ---
-  const kpis = buildKpis(snapshot);
-  drawKpiRow(ctx, padX, 98, CARD_WIDTH - padX * 2, 102, kpis);
+  ctx.fillStyle = TEXT_SECONDARY;
+  ctx.font = `500 11px ${FONT_MONO}`;
+  ctx.fillText(meta.tag, sepX + 14, 31.5);
 
-  // --- Embedded Primary Visuals Band ---
-  const visY = 216;
-  const visH = 352;
+  let leftEnd = sepX + 14 + ctx.measureText(meta.tag).width + 14;
+  if (meta.isSimulated) {
+    ctx.fillStyle = WARN;
+    ctx.font = `500 11px ${FONT_MONO}`;
+    ctx.fillText('[SIMULATED]', leftEnd, 31.5);
+    leftEnd += ctx.measureText('[SIMULATED]').width + 14;
+  }
+
+  // Right-aligned Device Name + Timestamp
+  const maxLabelW = Math.max(180, CARD_WIDTH - padX - leftEnd - 12);
+  const cleanLabel = deviceLabel.trim() || 'Unnamed Peripheral';
+  ctx.fillStyle = TEXT_PRIMARY;
+  ctx.font = `500 15px ${FONT_SANS}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(truncateText(ctx, cleanLabel, maxLabelW), CARD_WIDTH - padX, 30);
+
+  ctx.fillStyle = TEXT_MUTED;
+  ctx.font = `400 10px ${FONT_MONO}`;
+  ctx.fillText(formatDateStamp(snapshot.capturedAt), CARD_WIDTH - padX, 47);
+
+  // Header bottom hairline
+  ctx.strokeStyle = BORDER_HAIRLINE;
+  ctx.beginPath();
+  ctx.moveTo(0, 62.5);
+  ctx.lineTo(CARD_WIDTH, 62.5);
+  ctx.stroke();
+
+  // --- Flush KPI Strip ---
+  drawKpiStrip(ctx, padX, 80, CARD_WIDTH - padX * 2, 98, buildKpis(snapshot));
+
+  // --- Primary Visuals ---
+  const visY = 194;
+  const visH = 380;
   const visW = CARD_WIDTH - padX * 2;
   if (snapshot.kind === 'mouse') {
     drawMouseVisuals(ctx, snapshot, padX, visY, visW, visH);
@@ -1386,23 +1221,22 @@ export function renderBenchmarkCard(
     drawWheelVisuals(ctx, snapshot, padX, visY, visW, visH);
   }
 
-  // --- Bottom Footer Strip ---
-  ctx.strokeStyle = BORDER;
-  ctx.lineWidth = 1;
+  // --- Footer Strip ---
+  ctx.strokeStyle = BORDER_HAIRLINE;
   ctx.beginPath();
-  ctx.moveTo(padX, 584);
-  ctx.lineTo(CARD_WIDTH - padX, 584);
+  ctx.moveTo(0, 592.5);
+  ctx.lineTo(CARD_WIDTH, 592.5);
   ctx.stroke();
 
-  ctx.fillStyle = TEXT_DIM;
-  ctx.font = `500 11px ${FONT_MONO}`;
+  ctx.fillStyle = TEXT_MUTED;
+  ctx.font = `400 10px ${FONT_MONO}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('100% Client-Side Browser Diagnostics • InputLab v1.0', padX, 607);
+  ctx.fillText('INPUTLAB 1.0 · CLIENT-SIDE DIAGNOSTICS · ZERO TELEMETRY', padX, 611);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = TEXT_MUTED;
-  ctx.fillText(meta.envNote, CARD_WIDTH - padX, 607);
+  ctx.fillStyle = TEXT_SECONDARY;
+  ctx.fillText(meta.envNote, CARD_WIDTH - padX, 611);
 }
 
 export function buildExportFilename(snapshot: ExportSnapshot): string {
