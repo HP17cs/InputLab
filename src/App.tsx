@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { MouseLab } from './modules/MouseLab';
 import { KeyboardLab } from './modules/KeyboardLab';
-import { GamepadPlaceholder } from './modules/GamepadPlaceholder';
+import { GamepadLab } from './modules/GamepadLab';
 
 type LabTab = 'mouse' | 'keyboard' | 'gamepad';
 
@@ -25,7 +25,7 @@ const TABS: readonly {
 }[] = [
   { id: 'mouse', label: 'Mouse Lab', icon: Mouse },
   { id: 'keyboard', label: 'Keyboard Lab', icon: Keyboard },
-  { id: 'gamepad', label: 'Gamepad & Wheel', badge: 'P2', icon: Gamepad2 },
+  { id: 'gamepad', label: 'Gamepad & Wheel', icon: Gamepad2 },
 ] as const;
 
 const STATUS_DOT_CLASS: Record<StatusIndicator['tone'], string> = {
@@ -51,13 +51,6 @@ export default function App() {
       prev.label === next.label && prev.tone === next.tone ? prev : next,
     );
   }, []);
-
-  // Switch status default when entering Gamepad placeholder tab
-  useEffect(() => {
-    if (activeTab === 'gamepad') {
-      setStatus({ label: 'PASSIVE SCAN', tone: 'amber' });
-    }
-  }, [activeTab]);
 
   // Global Alt+R reset shortcut
   useEffect(() => {
@@ -87,7 +80,7 @@ export default function App() {
                   Input<span className="text-cyan-400">Lab</span>
                 </span>
                 <span className="hidden rounded border border-[#1E2530] bg-[#11151C] px-1 py-0.5 font-mono text-[9px] text-slate-400 sm:inline">
-                  v0.1
+                  v0.2
                 </span>
               </div>
               <span className="hidden font-mono text-[9px] uppercase tracking-[0.14em] text-slate-500 sm:block">
@@ -114,7 +107,7 @@ export default function App() {
                   aria-selected={selected}
                   aria-controls={`panel-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-cyan-400 sm:px-3 ${
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-cyan-400 sm:px-3 ${
                     selected
                       ? 'bg-[#192230] text-white shadow-[inset_0_0_0_1px_rgba(34,211,238,0.35)]'
                       : 'text-slate-400 hover:bg-[#161C26] hover:text-slate-200'
@@ -139,7 +132,7 @@ export default function App() {
 
           {/* Session Status + Reset Shortcut */}
           <div className="flex items-center gap-2.5">
-            <div className="hidden items-center gap-2 rounded-full border border-[#1E2530] bg-[#11151C] px-2.5 py-1 md:flex">
+            <div className="hidden items-center gap-2 whitespace-nowrap rounded-full border border-[#1E2530] bg-[#11151C] px-2.5 py-1 lg:flex">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLASS[status.tone]}`}
               />
@@ -151,7 +144,6 @@ export default function App() {
             <button
               type="button"
               onClick={handleReset}
-              disabled={activeTab === 'gamepad'}
               title="Reset current lab telemetry (Alt+R)"
               className="inline-flex items-center gap-1.5 rounded-md border border-[#1E2530] bg-[#11151C] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:outline focus-visible:outline-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -183,7 +175,10 @@ export default function App() {
               onStatusChange={handleStatusChange}
             />
           ) : (
-            <GamepadPlaceholder />
+            <GamepadLab
+              resetHandlerRef={resetHandlerRef}
+              onStatusChange={handleStatusChange}
+            />
           )}
         </div>
       </main>
