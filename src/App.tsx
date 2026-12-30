@@ -57,10 +57,10 @@ export default function App() {
     );
   }, []);
 
-  // Global Alt+R reset shortcut (disabled while a modal dialog is open)
+  // Global Alt+R reset shortcut (disabled while export modal / dialog is open)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (exportSnapshot || document.querySelector('dialog[open]')) return;
       if (e.altKey && e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         resetHandlerRef.current?.();
@@ -68,7 +68,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
-  }, []);
+  }, [exportSnapshot]);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#0A0A0B] text-[#F4F4F5]">
@@ -213,7 +213,7 @@ export default function App() {
           <div className="flex shrink-0 items-center gap-3">
             <span className="hidden sm:inline">ALT+R RESET</span>
             <a
-              href="https://github.com/inputlab/inputlab"
+              href="https://github.com/HP17cs/InputLab"
               target="_blank"
               rel="noopener noreferrer"
               className="text-[#A1A1AA] transition-colors hover:text-[#F4F4F5]"
